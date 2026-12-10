@@ -37,17 +37,15 @@ pub const PLAYBACK_MIN: i64 = 25;
 pub const PLAYBACK_MAX: i64 = 1000;
 pub const PLAYBACK_DEFAULT: i64 = 100;
 
-// Gait speeds. The goal is a qualifying record (minRunTime 360 s, validDis
-// >= selDistance, effective pace <= 10 min/km, 30 s windows inside the rule
-// bands), so the default gait is a ~9'20''/9'50'' run/walk pair. The slider
-// tops out just below the rule's speedTop: at 4.20 m/s every 30 s window
-// stays slower than 2.17 min/km.
-pub const WALK_SPEED_MPS: f64 = 1.70;
-pub const WALK_SPEED_MIN_MPS: f64 = 60.0; // slider 0.60 m/s, cm/s units
+// Gait speeds. Speed never jumps in the plan (the chase is rate-limited), but
+// the runner pace band in a record's windows must stay inside the rule band,
+// so the run default is a moderate cruise, not a sprint.
+pub const WALK_SPEED_MPS: f64 = 1.20;
+pub const WALK_SPEED_MIN_MPS: f64 = 80.0; // slider 0.80 m/s, cm/s units
 pub const WALK_SPEED_MAX_MPS: f64 = 200.0; // slider 2.00 m/s
-pub const RUN_SPEED_DEFAULT_MPS: f64 = 1.80; // the 9'15'' cruise
-pub const RUN_SPEED_MIN_MPS: f64 = 20.0; // slider 0.20 m/s
-pub const RUN_SPEED_MAX_MPS: f64 = 420.0; // slider 4.20 m/s
+pub const RUN_SPEED_DEFAULT_MPS: f64 = 3.00;
+pub const RUN_SPEED_MIN_MPS: f64 = 200.0; // slider 2.00 m/s
+pub const RUN_SPEED_MAX_MPS: f64 = 500.0; // slider 5.00 m/s
 
 // Stamina pool: sized so a default ~2 km route drains it once — one bout,
 // one rest, one slower resume.

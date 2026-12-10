@@ -145,7 +145,7 @@ fn json_door_hands_params_to_the_model() {
         answer["total_sec"].as_f64().expect("total_sec is a number")
     };
     let default = seconds(serde_json::json!({}));
-    let faster = seconds(serde_json::json!({"params": {"runSpeedMps": 2.6}}));
+    let faster = seconds(serde_json::json!({"params": {"runSpeedMps": 4.0}}));
     assert!(faster < default, "faster {faster} s vs default {default} s");
 }
 
