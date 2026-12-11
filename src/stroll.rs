@@ -41,6 +41,25 @@ pub const TRACK_LANE_WIDTH_M: f64 = 1.22; // standard lane width
 pub const TRACK_LANE_RAMP_M: f64 = 15.0; // lane change after a decision
 pub const TRACK_LANE_NOISE: f64 = 0.25; // keep the wander inside one lane
 
+/// The lane layout of the track the stroll runs on: how many lanes there are
+/// and how wide each is. The mod's track polygon carries them (`lane_num` /
+/// `lane_width`, 2026-12-04 用户拍板：车道数/宽度入 mod 的 roads 元数据);
+/// a mod without the attributes keeps the standard values.
+#[derive(Debug, Clone, Copy)]
+pub struct TrackLaneSpec {
+    pub count: i64,
+    pub width_m: f64,
+}
+
+impl Default for TrackLaneSpec {
+    fn default() -> Self {
+        Self {
+            count: TRACK_LANE_COUNT,
+            width_m: TRACK_LANE_WIDTH_M,
+        }
+    }
+}
+
 /// A precomputed walk path and the parameters that produced it.
 #[derive(Debug, Clone)]
 pub struct StrollPath {
@@ -513,21 +532,22 @@ fn track_inner_sign(center: &Centerline, ring: &[(f64, f64)], station: f64) -> f
     if point_in_polygon(probe.0, probe.1, ring) { 1.0 } else { -1.0 }
 }
 
-/// Signed lane offset for a standard track lane, counted from the infield.
+/// Signed lane offset for a track lane, counted from the infield.
 ///
-/// Lane 1 is the innermost: a standard 400 m track has eight 1.22 m lanes,
-/// centres 0.61, 1.83, ..., 9.15 m out from the inner edge. Clamped to the
-/// walkable margin in case a caller uses a narrower road width.
-fn track_lane_offset(index: i64, inner_sign: f64, lat_max: f64) -> f64 {
-    let half_band = TRACK_LANE_COUNT as f64 * TRACK_LANE_WIDTH_M / 2.0;
-    let centre = (index as f64 - 0.5) * TRACK_LANE_WIDTH_M;
+/// Lane 1 is the innermost: the lane band sits between the inner edge and
+/// `lanes.count * lanes.width_m`, and lane `index`'s centre is
+/// `(index − 0.5) * width_m` out from that edge. Clamped to the walkable
+/// margin in case the mod's lane band is wider than the road width.
+fn track_lane_offset(index: i64, inner_sign: f64, lat_max: f64, lanes: &TrackLaneSpec) -> f64 {
+    let half_band = lanes.count as f64 * lanes.width_m / 2.0;
+    let centre = (index as f64 - 0.5) * lanes.width_m;
     let value = inner_sign * (half_band - centre);
     value.clamp(-lat_max, lat_max)
 }
 
 /// Signed lane targets for the running track: the runner enters in the
 /// ordinary right-side lane, then each passage of the northernmost entrance
-/// picks one of the eight lanes and the swap ramps over a few metres.
+/// picks one of the lanes and the swap ramps over a few metres.
 #[allow(clippy::too_many_arguments)]
 fn track_lane_zones(
     center: &Centerline,
@@ -537,6 +557,7 @@ fn track_lane_zones(
     lat_max: f64,
     corners: &[Corner],
     seed: u64,
+    lanes: &TrackLaneSpec,
 ) -> Vec<TrackZone> {
     let Some(decision) = decision else { return vec![] };
     if ring.len() < 3 {
@@ -610,9 +631,10 @@ fn track_lane_zones(
         // re-pick once per passage of the northern entrance.
         let mut inner_sign = track_inner_sign(center, ring, start);
         let entry = track_lane_offset(
-            rng.randrange(1, TRACK_LANE_COUNT),
+            rng.randrange(1, lanes.count),
             inner_sign,
             lat_max,
+            lanes,
         );
         let mut controls: Vec<(f64, f64)> = vec![
             (start, lane_target(start, corners, preferred)),
@@ -622,9 +644,10 @@ fn track_lane_zones(
         for station in decisions {
             inner_sign = track_inner_sign(center, ring, station);
             let value = track_lane_offset(
-                rng.randrange(1, TRACK_LANE_COUNT),
+                rng.randrange(1, lanes.count),
                 inner_sign,
                 lat_max,
+                lanes,
             );
             controls.push((station, prev));
             controls.push((end.min(station + TRACK_LANE_RAMP_M), value));
@@ -724,6 +747,7 @@ pub fn build_stroll_path(
     anchors: &[(f64, f64)],
     track_ring: &[(f64, f64)],
     track_decision: Option<(f64, f64)>,
+    lanes: TrackLaneSpec,
 ) -> StrollPath {
     let _ = anchors; // station shaping happens in the scheduler, not here
     let pts = rdp(&dedupe(route_points), CENTER_SIMPLIFY_M);
@@ -760,6 +784,7 @@ pub fn build_stroll_path(
         lat_max,
         &corners,
         seed,
+        &lanes,
     );
     let mut rng = StrollRng::new(seed);
     let max_rad = HEADING_MAX_DEG.to_radians();
@@ -876,7 +901,7 @@ mod tests {
     #[test]
     fn straight_line_keeps_to_the_right_lane() {
         let pts = vec![(0.0, 0.0), (100.0, 0.0)];
-        let sp = build_stroll_path(&pts, 1, &[], &[], None);
+        let sp = build_stroll_path(&pts, 1, &[], &[], None, TrackLaneSpec::default());
         assert!(sp.points.len() >= 2);
         // Every point rides right of the centerline (y negative, heading east)
         // except the faded endpoints, which collapse onto the centerline.
@@ -891,7 +916,7 @@ mod tests {
     #[test]
     fn wander_stays_within_the_road() {
         let pts = vec![(0.0, 0.0), (200.0, 0.0)];
-        let sp = build_stroll_path(&pts, 7, &[], &[], None);
+        let sp = build_stroll_path(&pts, 7, &[], &[], None, TrackLaneSpec::default());
         for p in &sp.points {
             assert!(p.1.abs() <= HALF_ROAD_WIDTH_M + 1.0, "{p:?}");
         }

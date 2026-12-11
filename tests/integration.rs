@@ -352,3 +352,38 @@ fn target_outside_rules_bounds_fails_fast() {
         .unwrap_err();
     assert!(err.contains("bounds"), "{err}");
 }
+
+/// The mod's track polygon carries its lane layout (`lane_num`/`lane_width`);
+/// the guide quotes it whole, so the stroll's lane offsets follow the mod's
+/// metadata instead of the local constants (2026-12-04 用户拍板).
+#[test]
+fn the_mod_lays_out_its_track_lanes() {
+    let Some(m) = load_mod() else { return };
+    let cmap = simulator::campus_map::CampusMap::from_features(m.roads_features.clone())
+        .expect("the fixture mod parses");
+    let (_, _, lanes) = cmap
+        .track_lane_guide()
+        .expect("the fixture mod has a track ring");
+    assert_eq!(lanes.count, 8);
+    assert!((lanes.width_m - 1.22).abs() < 1e-9, "width {}", lanes.width_m);
+}
+
+/// A track polygon without lane metadata keeps the standard values; a
+/// nonsensical `lane_num` refuses the whole map at the door.
+#[test]
+fn lane_metadata_is_optional_but_range_checked() {
+    use serde_json::json;
+    let track = |lane_num: serde_json::Value| json!({
+        "type": "Feature",
+        "properties": {"desc": "田径场跑道", "traverse": "ring", "lane_num": lane_num},
+        "geometry": {"type": "Polygon", "coordinates": [[
+            [113.41, 22.47], [113.42, 22.47], [113.42, 22.475], [113.41, 22.475], [113.41, 22.47]
+        ]]}
+    });
+    let no_attr = simulator::campus_map::CampusMap::from_features(vec![track(json!(null))])
+        .expect("no lane_num is fine");
+    assert!(no_attr.track_lane_guide().is_none(), "mark-less fallback needs access nodes");
+    let bad = simulator::campus_map::CampusMap::from_features(vec![track(json!(0))])
+        .unwrap_err();
+    assert!(bad.contains("lane_num"), "{bad}");
+}

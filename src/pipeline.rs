@@ -272,6 +272,7 @@ fn assemble(
         &anchors,
         &track_guide.as_ref().map(|g| g.0.clone()).unwrap_or_default(),
         track_guide.as_ref().map(|g| g.1),
+        track_guide.as_ref().map(|g| g.2).unwrap_or_default(),
     );
     let walked = stroll.points.clone();
     let perp = PerpLookup::new(&clean, &stroll.lat_offsets);

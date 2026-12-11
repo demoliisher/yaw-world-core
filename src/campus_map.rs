@@ -16,6 +16,7 @@ use crate::geo::paths::{append_path, lerp, polyline_distance, polyline_midpoint,
 use crate::geo::polygons::{point_in_polygon, ring_distance, segment_inside};
 use crate::geo::projection::LocalProjection;
 use crate::models::{Area, CapExtension, Edge, Projection, RouteResult};
+use crate::stroll::{TrackLaneSpec, TRACK_LANE_COUNT, TRACK_LANE_WIDTH_M};
 
 /// The band half-width (m) a `speed_factor` LineString or ring measures its
 /// reach with: a point within this of the geometry carries its factor. The
@@ -309,6 +310,26 @@ impl CampusMap {
                         boundary_eids,
                         chord_eids: vec![],
                         run_direction: run_dir,
+                        // The track's lane layout, straight from the mod's
+                        // roads metadata (2026-12-04 用户拍板). Range-checked
+                        // like `speed_factor`: a nonsensical mod refuses at
+                        // the door.
+                        lane_num: match props.get("lane_num").and_then(|v| v.as_i64()) {
+                            Some(n) if (1..=32).contains(&n) => Some(n),
+                            Some(n) => {
+                                return Err(format!("feature {desc:?}: lane_num {n} outside [1, 32]"))
+                            }
+                            None => None,
+                        },
+                        lane_width_m: match props.get("lane_width").and_then(|v| v.as_f64()) {
+                            Some(w) if (0.5..=3.0).contains(&w) => Some(w),
+                            Some(w) => {
+                                return Err(format!(
+                                    "feature {desc:?}: lane_width {w} outside [0.5, 3.0]"
+                                ))
+                            }
+                            None => None,
+                        },
                     });
                     for eid in self.areas[ai].boundary_eids.clone() {
                         self.edge_area.insert(eid, ai);
@@ -794,7 +815,7 @@ impl CampusMap {
     /// values come from the mod document as written in yaw-world-school-modules, and that
     /// repository names the track in Chinese. Renaming here would silently drop the track from
     /// every stroll and every cap extension.
-    pub fn track_lane_guide(&self) -> Option<(Vec<(f64, f64)>, (f64, f64))> {
+    pub fn track_lane_guide(&self) -> Option<(Vec<(f64, f64)>, (f64, f64), TrackLaneSpec)> {
         let track = self
             .areas
             .iter()
@@ -806,8 +827,15 @@ impl CampusMap {
         // (each passage of it re-picks a lane) — a map annotation, not an
         // inferred position. Maps without the mark fall back to the
         // track's northernmost boundary node.
+        // The lane layout rides the track polygon's own metadata
+        // (`lane_num`/`lane_width`); a mod without them keeps the standard
+        // values.
+        let lanes = TrackLaneSpec {
+            count: track.lane_num.unwrap_or(TRACK_LANE_COUNT),
+            width_m: track.lane_width_m.unwrap_or(TRACK_LANE_WIDTH_M),
+        };
         if let Some(mark) = self.randlane_mark {
-            return Some((track.ring_xy.clone(), mark));
+            return Some((track.ring_xy.clone(), mark, lanes));
         }
         let access = self.track_access_nodes(track);
         if access.is_empty() {
@@ -819,7 +847,7 @@ impl CampusMap {
                 north = nid;
             }
         }
-        Some((track.ring_xy.clone(), self.coords[north]))
+        Some((track.ring_xy.clone(), self.coords[north], lanes))
     }
 
     /// Run counterclockwise from a track entrance for `distance` metres.

@@ -58,6 +58,10 @@ pub struct Area {
     pub chord_eids: Vec<usize>,
     /// ccw / cw (rings only), empty otherwise.
     pub run_direction: String,
+    /// The mod's track lane layout (`lane_num` / `lane_width` on the track
+    /// polygon); `None` keeps the stroll's standard values.
+    pub lane_num: Option<i64>,
+    pub lane_width_m: Option<f64>,
 }
 
 /// Orthogonal projection of a point onto an edge.
