@@ -1,9 +1,9 @@
 //! Stamps `SIMULATOR_VERSION` = `<package version>+<12 hex of the library source hash>`.
 //!
-//! The `libsimulator.so` is built by hand and checked into the Android client's `jniLibs/`; no
-//! Gradle task ever compiles it, so the package version alone cannot tell an artifact built
-//! today from one built five source edits ago. This string names the source those bytes came
-//! from, and the client compares it with its pinned copy at launch.
+//! The Android client's Gradle build compiles this crate with cargo-ndk on every package, so
+//! the package version alone cannot tell which source tree an APK's `libsimulator.so` came
+//! from. This string names that source; the client's `NativeSimulator.version()` reads it back
+//! at runtime.
 
 use sha2::{Digest, Sha256};
 use std::fmt::Write as _;

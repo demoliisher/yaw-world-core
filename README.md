@@ -116,16 +116,16 @@ section (local planning notes, not published).
 ```bash
 cargo test          # 64 tests: unit + real-mod integration
 cargo build --release
-
-# Android artifact (working directory: this repository); the artifact contract and version-string
-# sync live in yaw-world-android's .agents/knowledge/core-artifact-contract.md
-cargo ndk -t arm64-v8a \
-  -o <yaw-world-android>/app/src/main/jniLibs build --release --features jni-bridge
 ```
 
 The integration test reads the workspace's `yaw-world-school-modules/collected/73d8d63.json` and
-skips automatically when the file is missing. `--features jni-bridge` is not a default feature; a
-`.so` built without it carries no `NativeSimulator_` symbols at all.
+skips automatically when the file is missing.
+
+The Android artifact (`libsimulator.so`) is not built by hand: yaw-world-android's Gradle build
+compiles this crate with cargo-ndk (`--release --features jni-bridge`) whenever it packages an
+APK, from this repository checked out next to it. The artifact contract lives in the app
+repository's `.agents/knowledge/core-artifact-contract.md`. `--features jni-bridge` is not a
+default feature; a `.so` built without it carries no `NativeSimulator_` symbols at all.
 
 ## License
 
