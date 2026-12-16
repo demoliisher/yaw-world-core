@@ -154,6 +154,11 @@ fn history_row_fields(bean: &Value, rule: &credited::CreditedRule, zone_offset: 
 }
 
 /// The row's document, credited value assigned by [`of_days`].
+///
+/// `invalid` is the badge the history page shows, and it is synced with the credited value
+/// (2026-12-17 用户口径：计 0 必标无效): a row the engine credited 0 — a run below the floor,
+/// outside the windows, withdrawn by review, **or one whose day budget was already spent** —
+/// carries the same 无效 badge. The reverse (invalid rows credit 0) the engine already holds.
 fn history_row_value(fields: &HistoryRowFields, credited_value: i64) -> Value {
     json!({
         "id": fields.id,
@@ -164,7 +169,7 @@ fn history_row_value(fields: &HistoryRowFields, credited_value: i64) -> Value {
         "complete": fields.complete,
         "rrid": fields.rrid,
         "credited": credited_value,
-        "invalid": fields.invalid,
+        "invalid": fields.invalid || credited_value <= 0,
     })
 }
 
@@ -425,11 +430,13 @@ fn official_season(
     })
 }
 
-/// 「跑了几次」从 records 自己数：条数即行数，有效次数按历史页同一条无效判定另减——未
-/// `complete`、开跑在 mod `validTime` 窗外（`complete` 只审跑本身，窗外开跑服务端收了却不计
-/// 里程），或人工复查撤了成绩（`status != 0` / `appealStatus == 4`，2026-12-08 线上：月巡
-/// 撤成绩后 complete 仍 true，少扣它两个数就差 1）。`records` 缺省时返回 None，卡片里程照常、
-/// 次数回落到服务端字段。
+/// 「跑了几次」从 records 自己数：条数即行数，有效次数与历史页同一条判定——未 `complete`、
+/// 开跑在 mod `validTime` 窗外（`complete` 只审跑本身，窗外开跑服务端收了却不计
+/// 里程），人工复查撤了成绩（`status != 0` / `appealStatus == 4`，2026-12-08 线上：月巡
+/// 撤成绩后 complete 仍 true，少扣它两个数就差 1），**或当日预算耗尽后计入 0 的行**（与
+/// 历史页徽标同一口径，2026-12-17 用户口径：计 0 必无效——一次跑满了日上限的当天，其后
+/// 的跑计入 0，自然也不该算一次有效）。`records` 缺省时返回 None，卡片里程照常、次数回落
+/// 到服务端字段。
 fn record_counts(records: Option<&Value>, request: &Value, _now_millis: i64) -> Option<(i64, i64)> {
     let rows = records?.as_array()?;
     let zone_offset = request.get("zoneOffsetSeconds").and_then(Value::as_i64).unwrap_or(0);
@@ -438,26 +445,30 @@ fn record_counts(records: Option<&Value>, request: &Value, _now_millis: i64) -> 
         request.get("sex").and_then(Value::as_u64).unwrap_or(1) as usize,
     )
     .ok()?;
-    let mut count = 0i64;
-    let mut valid = 0i64;
-    for row in rows {
-        count += 1;
-        let obj = match row.as_object() {
-            Some(obj) => obj,
-            None => continue,
-        };
-        let complete = bool_field(obj, &["complete"]).unwrap_or(false);
-        let start = int_field(obj, &["startTime"]).unwrap_or(0);
-        // window 判定 absent（规则没带 validTime）与「在窗内」都不减；只有明确判 false 才减。
-        let outside = if start > 0 {
-            credited::covers_start(&rule, epoch_to_millis(start), zone_offset) == Some(false)
-        } else {
-            false
-        };
-        if complete && !outside && !official_review_invalid(obj) {
-            valid += 1;
-        }
-    }
+    // The same engine the history page's badges ride: a row the day-cap left with 0 credits
+    // counts as invalid there, and it is not a valid run here either. Rows without a usable
+    // startTime never reach the engine (the history table drops them the same way). The rows
+    // are keyed by index: test documents without a uuid share the same `remote-0` id, and an
+    // id-keyed map would fold them onto one entry.
+    let parsed: Vec<HistoryRowFields> = rows
+        .iter()
+        .filter_map(|bean| history_row_fields(bean, &rule, zone_offset))
+        .collect();
+    let count = rows.len() as i64;
+    let day_rows: Vec<credited::Row> = parsed
+        .iter()
+        .map(|fields| credited::Row {
+            id: fields.id.clone(),
+            start_millis: fields.started_at_millis,
+            distance_meters: fields.valid_distance_meters,
+            invalid: fields.invalid,
+        })
+        .collect();
+    let credited = credited::of_days(&day_rows, &rule.bounds, zone_offset);
+    let valid = credited
+        .iter()
+        .filter(|&(_, value)| *value > 0)
+        .count() as i64;
     Some((count, valid))
 }
 
@@ -572,14 +583,55 @@ mod tests {
     }
 
     #[test]
+    fn a_budget_spent_row_carries_the_invalid_badge_and_leaves_the_valid_count() {
+        // 2026-12-17 用户口径（11.19 线上：当日 13:23 的 8000 m 吃满上限，其后四条计入 0 却
+        // 不带无效徽标，唯一标了的 20:37 是同一成因）：计入 0 必标无效，徽标与计入同源；
+        // 有效次数按同一判定，预算耗尽的行不再是「有效次数」里的一次。
+        let request = json!({
+            "records": [
+                {"uuid": "first", "rrid": 1, "startTime": 1_760_000_000, "totalDis": 8000, "validDis": 8000, "totalTime": 3600, "complete": true},
+                {"uuid": "spent-1", "rrid": 2, "startTime": 1_760_006_000, "totalDis": 3520, "validDis": 3520, "totalTime": 1344, "complete": true},
+                {"uuid": "spent-2", "rrid": 3, "startTime": 1_760_012_000, "totalDis": 1980, "validDis": 1980, "totalTime": 850, "complete": true},
+            ],
+            "mod": r#"{"policy":{"distanceBandBySex":[[1500,8000.0],[1500,8000.0]]}}"#,
+            "sex": 1, "zoneOffsetSeconds": 28800,
+        });
+        let answer: Value = serde_json::from_str(&history_form(&request.to_string())).unwrap();
+        let rows = answer["rows"].as_array().unwrap();
+        assert_eq!(rows[0]["credited"], 8000);
+        assert_eq!(rows[0]["invalid"], false, "the run that spent the day's budget is valid");
+        assert_eq!(rows[1]["credited"], 0);
+        assert_eq!(rows[1]["invalid"], true, "a budget-spent row carries the 无效 badge (2026-11-19's missing four)");
+        assert_eq!(rows[2]["credited"], 0);
+        assert_eq!(rows[2]["invalid"], true);
+
+        // The same rows through the semester card's counter: two runs, one valid.
+        let card = json!({
+            "homePageData": {"semesterInfoModel": {"sid": 9617}},
+            "summaryData": {"semesterValidDis": 8000},
+            "records": [
+                {"startTime": 1_760_000_000, "complete": true, "validDis": 8000, "totalDis": 8000, "totalTime": 3600},
+                {"startTime": 1_760_006_000, "complete": true, "validDis": 3520, "totalDis": 3520, "totalTime": 1344},
+                {"startTime": 1_760_012_000, "complete": true, "validDis": 1980, "totalDis": 1980, "totalTime": 850},
+            ],
+            "mod": r#"{"policy":{"distanceBandBySex":[[1500,8000.0],[1500,8000.0]]}}"#,
+            "sex": 1, "zoneOffsetSeconds": 28800,
+            "nowMillis": 1_760_200_000_000i64,
+        });
+        let counts: Value = serde_json::from_str(&semester_card(&card.to_string())).unwrap();
+        assert_eq!(counts["counts"]["count"], 3);
+        assert_eq!(counts["counts"]["valid"], 1, "the budget-spent rows are not valid runs");
+    }
+
+    #[test]
     fn the_semester_card_resolves_the_context_and_derives_the_counts() {
         let request = json!({
             "homePageData": {"semesterInfoModel": {"sid": 9617, "semesterGoal": 8000.0, "sname": "2026 秋"}},
             "summaryData": {"semesterDis": 60000, "semesterCount": 0, "semesterValidDis": 51000, "semesterValidCount": 0, "sname": ""},
             "records": [
-                {"startTime": 1_760_000_000, "complete": true},
-                {"startTime": 1_760_090_000, "complete": false},
-                {"startTime": 1_760_050_000, "complete": true},
+                {"startTime": 1_760_000_000, "complete": true, "validDis": 3000, "totalDis": 3000, "totalTime": 1200},
+                {"startTime": 1_760_090_000, "complete": false, "validDis": 2000, "totalDis": 2000, "totalTime": 800},
+                {"startTime": 1_760_050_000, "complete": true, "validDis": 2000, "totalDis": 2000, "totalTime": 800},
             ],
             "mod": r#"{"policy":{"timeWindows":[["06:00:00","21:00:00"]]}}"#,
             "sex": 1, "zoneOffsetSeconds": 28800,
@@ -622,10 +674,10 @@ mod tests {
             "homePageData": {"semesterInfoModel": {"sid": 9617}},
             "summaryData": {"semesterValidDis": 51000, "semesterCount": 0, "semesterValidCount": 0},
             "records": [
-                {"startTime": 1_760_000_000, "complete": true, "status": 2, "appealStatus": 4},
-                {"startTime": 1_760_100_000, "complete": true, "status": 0, "appealStatus": 4},
-                {"startTime": 1_760_200_000, "complete": true, "status": 0, "appealStatus": 0},
-                {"startTime": 1_760_300_000, "complete": true, "status": 0, "appealStatus": 0},
+                {"startTime": 1_760_000_000, "complete": true, "status": 2, "appealStatus": 4, "validDis": 3000, "totalDis": 3000, "totalTime": 1200},
+                {"startTime": 1_760_100_000, "complete": true, "status": 0, "appealStatus": 4, "validDis": 2000, "totalDis": 2000, "totalTime": 800},
+                {"startTime": 1_760_200_000, "complete": true, "status": 0, "appealStatus": 0, "validDis": 5000, "totalDis": 5000, "totalTime": 2000},
+                {"startTime": 1_760_300_000, "complete": true, "status": 0, "appealStatus": 0, "validDis": 5000, "totalDis": 5000, "totalTime": 2000},
             ],
             "mod": "", "sex": 1, "zoneOffsetSeconds": 28800,
             "nowMillis": 1_760_000_000_000i64,
