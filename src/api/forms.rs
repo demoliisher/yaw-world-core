@@ -241,7 +241,8 @@ pub fn history_form(input: &str) -> String {
 /// "nowMillis":<墙钟>}`. The answer:
 /// `{"homePage":{"sid","goalKm","sname","hasAnyUsefulField"}|null,"homeNote"?,
 /// "personal":{"sid","sname"}|null,"personalNote"?,"summary":{...}|null,"summaryAllZero":bool,
-/// "window":{"start","end","fraction"}|null,"counts":{"count","valid"}|null}`.
+/// "window":{"startDay","endDay","fraction"}|null（mod `validDate` 优先，缺时官方学期日历）,
+/// "counts":{"count","valid"}|null}`.
 pub fn semester_card(input: &str) -> String {
     let request = match serde_json::from_str::<Value>(input) {
         Ok(value) => value,
@@ -338,13 +339,17 @@ pub fn semester_card(input: &str) -> String {
         Some(summary_table)
     };
 
-    // The date bar: the mod's `validDate`, strict, start before end, else the card omits it.
-    let window = mod_season(&request).and_then(|season| {
+    // The date bar: the mod's `validDate` first — strict, start before end — else the official
+    // calendar span of the same semester, the same mod-first shape as the fence source. Without
+    // either the card omits the bar.
+    let zone_offset = request.get("zoneOffsetSeconds").and_then(Value::as_i64).unwrap_or(0);
+    let season = mod_season(&request)
+        .or_else(|| official_season(&request, home.as_ref(), personal.as_ref(), zone_offset));
+    let window = season.and_then(|season| {
         if season.0 >= season.1 {
             return None;
         }
-        let day = (now_millis + request.get("zoneOffsetSeconds").and_then(Value::as_i64).unwrap_or(0) * 1000)
-            .div_euclid(86_400_000);
+        let day = (now_millis + zone_offset * 1000).div_euclid(86_400_000);
         let total = season.1 - season.0;
         let fraction = if total <= 0 {
             1.0
@@ -377,6 +382,47 @@ fn mod_season(request: &Value) -> Option<(i64, i64)> {
     let rule = credited::rule_from_mod_text(text, request.get("sex").and_then(Value::as_u64).unwrap_or(1) as usize).ok()?;
     let season = rule.season?;
     Some((season.start_day, season.end_day))
+}
+
+/// An epoch-millis date field as the epoch day of its local calendar date: the millis are the
+/// server's local midnight, so +offset floors onto that date.
+fn epoch_day_of(value: Option<&Value>, zone_offset: i64) -> Option<i64> {
+    Some((value?.as_i64()? + zone_offset * 1000).div_euclid(86_400_000))
+}
+
+/// The official semester calendar, the date bar's fallback when the mod carries no `validDate`:
+/// the `home/page` `semesterInfo` entry whose sid is the current one, else `v41`'s own pair.
+/// Both carry `startDate`/`endDate` as epoch millis (entity `homepage.SemesterInfo`'s longs);
+/// `v41` ignores its body and always answers the current semester.
+fn official_season(
+    request: &Value,
+    home: Option<&Value>,
+    personal: Option<&Value>,
+    zone_offset: i64,
+) -> Option<(i64, i64)> {
+    let sid = home
+        .and_then(|home| home["sid"].as_i64())
+        .filter(|sid| *sid > 0)
+        .or_else(|| personal.and_then(|personal| personal["sid"].as_i64()))?;
+    let from_home = request
+        .get("homePageData")
+        .filter(|data| !data.is_null())
+        .and_then(|data| data.get("semesterInfo"))
+        .and_then(Value::as_array)
+        .and_then(|rows| rows.iter().find(|row| row.get("sid").and_then(Value::as_i64) == Some(sid)))
+        .and_then(|row| {
+            Some((
+                epoch_day_of(row.get("startDate"), zone_offset)?,
+                epoch_day_of(row.get("endDate"), zone_offset)?,
+            ))
+        });
+    from_home.or_else(|| {
+        let personal = request.get("personalData").filter(|data| !data.is_null())?;
+        Some((
+            epoch_day_of(personal.get("startDate"), zone_offset)?,
+            epoch_day_of(personal.get("endDate"), zone_offset)?,
+        ))
+    })
 }
 
 /// 「跑了几次」从 records 自己数：条数即行数，有效次数按历史页同一条无效判定另减——未
@@ -553,7 +599,7 @@ mod tests {
     }
 
     #[test]
-    fn the_semester_card_falls_back_to_v41_and_omits_the_window_without_a_mod() {
+    fn the_semester_card_falls_back_to_v41_and_omits_the_window_without_a_season() {
         let request = json!({
             "homePageData": {"semesterInfoModel": {"sid": 0, "sname": ""}},
             "personalData": {"sid": 9617, "sname": "2026 秋"},
@@ -565,7 +611,7 @@ mod tests {
         assert_eq!(answer["personal"]["sid"], 9617);
         assert_eq!(answer["summary"]["goalKm"], serde_json::Value::Null, "v41's goal is deliberately not read");
         assert!(answer["summary"]["semesterCount"].is_null(), "no records → the dead field's 0 also fails the >0 takeIf, null like Kotlin");
-        assert!(answer["window"].is_null(), "no mod, no date bar");
+        assert!(answer["window"].is_null(), "no mod and no official dates, no date bar");
     }
 
     #[test]
@@ -587,5 +633,70 @@ mod tests {
         let answer: Value = serde_json::from_str(&semester_card(&request.to_string())).unwrap();
         assert_eq!(answer["summary"]["semesterCount"], 4);
         assert_eq!(answer["summary"]["semesterValidCount"], 2, "the two review-flagged rows stay in the count but not the valid one");
+    }
+
+    #[test]
+    fn the_semester_card_falls_back_to_the_official_calendar_without_a_mod() {
+        // mod 没带 validDate：日期条转官方学期日历，home/page 的 semesterInfo 按 sid 取行，
+        // 起止是 epoch 毫秒（entity homepage.SemesterInfo 的 long，2026-12-16 定谳）。
+        let zone = 28800i64;
+        let request = json!({
+            "homePageData": {
+                "semesterInfoModel": {"sid": 9617, "sname": "2026 秋"},
+                "semesterInfo": [
+                    {"sid": 9616, "sname": "2026 春", "startDate": 0, "endDate": 0},
+                    {"sid": 9617, "sname": "2026 秋",
+                     "startDate": 20_000i64 * 86_400_000 - zone * 1000,
+                     "endDate": 20_110i64 * 86_400_000 - zone * 1000},
+                ],
+            },
+            "summaryData": {"semesterValidDis": 51000},
+            "zoneOffsetSeconds": zone,
+            "nowMillis": 20_050i64 * 86_400_000 - zone * 1000,
+        });
+        let answer: Value = serde_json::from_str(&semester_card(&request.to_string())).unwrap();
+        assert_eq!(answer["window"]["startDay"], 20_000);
+        assert_eq!(answer["window"]["endDay"], 20_110);
+        assert_eq!(answer["window"]["fraction"], json!(50.0 / 110.0));
+    }
+
+    #[test]
+    fn the_semester_card_uses_v41_dates_when_home_has_no_semester_info() {
+        let request = json!({
+            "homePageData": {"semesterInfoModel": {"sid": 9617}},
+            "personalData": {"sid": 9617, "sname": "2026 秋",
+                             "startDate": 20_000i64 * 86_400_000, "endDate": 20_110i64 * 86_400_000},
+            "summaryData": {"semesterValidDis": 51000},
+            "zoneOffsetSeconds": 0,
+            "nowMillis": 20_050i64 * 86_400_000,
+        });
+        let answer: Value = serde_json::from_str(&semester_card(&request.to_string())).unwrap();
+        assert_eq!(answer["window"]["startDay"], 20_000);
+        assert_eq!(answer["window"]["endDay"], 20_110);
+    }
+
+    #[test]
+    fn the_semester_card_prefers_the_mod_season_over_the_official_dates() {
+        let request = json!({
+            "homePageData": {
+                "semesterInfoModel": {"sid": 9617},
+                "semesterInfo": [
+                    {"sid": 9617, "startDate": 1_000_000_000_000i64, "endDate": 2_000_000_000_000i64},
+                ],
+            },
+            "summaryData": {"semesterValidDis": 51000},
+            "mod": r#"{"policy":{"distanceBandBySex":[[500,3000],[500,3000]],"semesterWindows":[["2026-09-15","2026-12-27"]]}}"#,
+            "sex": 1, "zoneOffsetSeconds": 28800,
+            "nowMillis": 1_760_000_000_000i64,
+        });
+        let answer: Value = serde_json::from_str(&semester_card(&request.to_string())).unwrap();
+        assert_eq!(
+            answer["window"]["startDay"],
+            credited::date_string_to_day("2026-09-15").unwrap(),
+        );
+        assert_eq!(
+            answer["window"]["endDay"],
+            credited::date_string_to_day("2026-12-27").unwrap(),
+        );
     }
 }
