@@ -8,7 +8,7 @@
 //! | --- | --- | --- |
 //! | `NativeProtocol` | apiCall, login, pathSign, buildRunPacket, savedRunPacket, obsPut, obsRunRead, obsPutTicketBody, obsReadTicketBody, obsTicketParse | official protocol + packet building |
 //! | `NativeRun` | begin, restore, fix, tick, screenState, pause, resume, finish | the run judging engine |
-//! | `NativeData` | schoolKey, schoolRoads, calorie, weight, cache*, historyTable, creditedToday, recordDetailForm, historyForm, semesterCard, runVerdict | pure data semantics + display/verdict shaping |
+//! | `NativeData` | schoolKey, schoolRoads, calorie, weight, cache*, historyTable, creditedToday, recordDetailForm, historyForm, semesterCard, teacherList, runVerdict | pure data semantics + display/verdict shaping |
 //! | `NativeSource` | geojson | third-party HTTP |
 //! | `NativeSession` | sessionDocument, checkpoints, fivePoint, runPolicy, geoFencesJson, schoolMod*, modCovers | session- and run-shaped documents |
 //! | `NativeCore` | version, setHttpProxy | build stamp and process-wide transport config |
@@ -492,6 +492,18 @@ mod bridge {
     ) -> jstring {
         let input = input_str(&mut env, &request);
         jstr(&mut env, &crate::ffi::semester_card_json(&input))
+    }
+
+    /// The teacher binding read's form table — see `ffi::teacher_list_json`.
+    /// Java signature: String teacherList(String requestJson)
+    #[no_mangle]
+    pub extern "C" fn Java_gh_shizkmoon_yawworld_data_api_NativeData_teacherList(
+        mut env: JNIEnv,
+        _class: JClass,
+        request: JString,
+    ) -> jstring {
+        let input = input_str(&mut env, &request);
+        jstr(&mut env, &crate::ffi::teacher_list_json(&input))
     }
 
     // -----------------------------------------------------------------------------------------

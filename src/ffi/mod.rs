@@ -30,7 +30,7 @@
 //! | --- | --- | --- |
 //! | `NativeProtocol` (10) | apiCall, login, pathSign, buildRunPacket, savedRunPacket, obsPut, obsRunRead, obsPutTicketBody, obsReadTicketBody, obsTicketParse | official protocol + packet building |
 //! | `NativeRun` (8) | begin, restore, fix, tick, screenState, pause, resume, finish | the run judging engine |
-//! | `NativeData` (14) | schoolKey, schoolRoads, calorie, weight, cache*, historyTable, creditedToday, recordDetailForm, historyForm, semesterCard, runVerdict | pure data semantics + display/verdict shaping |
+//! | `NativeData` (15) | schoolKey, schoolRoads, calorie, weight, cache*, historyTable, creditedToday, recordDetailForm, historyForm, semesterCard, teacherList, runVerdict | pure data semantics + display/verdict shaping |
 //! | `NativeSource` (1) | geojson | third-party HTTP |
 //! | `NativeSession` (9) | sessionDocument, checkpoints, fivePoint, runPolicy, geoFencesJson, schoolMod* , modCovers | session- and run-shaped documents |
 //! | `NativeCore` (2) | version, setHttpProxy | build stamp and process-wide transport config |

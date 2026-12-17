@@ -376,9 +376,9 @@ pub fn credited_today_json(input: &str) -> String {
 // ---------------------------------------------------------------------------------------------
 // The read-side form tables (`api/forms.rs`).
 //
-// The client's three hand-rolled mappings — the record detail, the history list, the semester
-// card — become one door each: the server's own documents in, the display-shaped fields out.
-// The client keeps the wording; the tables carry the facts and the unit normalisation.
+// The client's hand-rolled mappings — the record detail, the history list, the semester card, the
+// teacher binding read — become one door each: the server's own documents in, the display-shaped
+// fields out. The client keeps the wording; the tables carry the facts and the unit normalisation.
 // ---------------------------------------------------------------------------------------------
 
 /// Body of the JNI `recordDetailForm` export. Request `{"detail":<recordDetail 的 data>}`,
@@ -406,6 +406,13 @@ pub fn history_form_json(input: &str) -> String {
 /// on [`semester_card`].
 pub fn semester_card_json(input: &str) -> String {
     crate::api::forms::semester_card(input)
+}
+
+/// Body of the JNI `teacherList` export — the binding read's teacher rows and semester flags.
+/// Request `{"data":<student/get/class 的 data>}`; the request/answer contract is on
+/// [`teacher_list`].
+pub fn teacher_list_json(input: &str) -> String {
+    crate::api::forms::teacher_list(input)
 }
 
 // ---------------------------------------------------------------------------------------------

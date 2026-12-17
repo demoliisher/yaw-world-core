@@ -13,7 +13,11 @@
 //!   underneath is `data/credited.rs`, the one the `creditedTable` door already answers with);
 //! - `semesterCard`: the semester card's derivations (`ProfileMapping` + `SemesterWindow`), the
 //!   context resolution across `home/page` and `v41`, and the record-derived counts — the counts
-//!   rule reads the same `validTime` windows the credited engine does, so one mod read feeds both.
+//!   rule reads the same `validTime` windows the credited engine does, so one mod read feeds both;
+//! - `teacherList`: the binding read's field map (`TeacherMapping`, 2026-12-17 下放) — the
+//!   `TeaClassResModel` document in, the `Teacher` rows plus the semester flags out, including the
+//!   bound-row shape change (the bound teacher's `classResModels` keeps only the `myClass` row and
+//!   the counts turn null) the binding screen must survive.
 
 use serde_json::{json, Value};
 
@@ -380,6 +384,129 @@ pub fn semester_card(input: &str) -> String {
 fn take_if_positive(value: i64) -> Option<i64> {
     (value > 0).then_some(value)
 }
+
+// ── teacherList ──────────────────────────────────────────────────────────────────────────────
+
+/// `campusId` is the 教职工号 printed under the name on the official binding page — a string on
+/// the wire; a number-typed value still reads, the way Gson coerced it for `entity.TeacherResModel`.
+fn staff_no_of(row: &serde_json::Map<String, Value>) -> Option<String> {
+    row.get("campusId")
+        .and_then(|value| {
+            value
+                .as_str()
+                .map(str::to_string)
+                .or_else(|| value.as_i64().map(|number| number.to_string()))
+        })
+        .filter(|text| !text.is_empty())
+}
+
+fn class_names_of(classes: &[Value]) -> Vec<String> {
+    classes
+        .iter()
+        .filter_map(|class| class["className"].as_str())
+        .filter(|text| !text.is_empty())
+        .map(str::to_string)
+        .collect()
+}
+
+/// One class a teacher may be bound through (`ClassResModel`). `maxStudent`/`studentCount` turn
+/// **null** on a bound teacher's rows — carried as null, not coerced to a number.
+fn class_value(class: &Value) -> Option<Value> {
+    let obj = class.as_object()?;
+    Some(json!({
+        "cid": int_field(obj, &["cid"]).unwrap_or(0),
+        "className": text_field(obj, &["className"]),
+        "myClass": bool_field(obj, &["myClass"]).unwrap_or(false),
+        "maxStudent": obj.get("maxStudent").filter(|value| value.is_i64() || value.is_u64()).and_then(Value::as_i64),
+        "studentCount": obj.get("studentCount").filter(|value| value.is_i64() || value.is_u64()).and_then(Value::as_i64),
+    }))
+}
+
+/// One `TeacherResModel` row → the `Teacher` document the binding screen renders. `mid == 0` or a
+/// blank name drops the row; duplicates collapse on `mid`, first wins — the Kotlin
+/// `distinctBy(Teacher::id)` order.
+fn teacher_value(row: &Value) -> Option<Value> {
+    let obj = row.as_object()?;
+    let mid = int_field(obj, &["mid"]).unwrap_or(0);
+    if mid == 0 {
+        return None;
+    }
+    let name = text_field(obj, &["teacherName"])?;
+    let classes: Vec<Value> = obj
+        .get("classResModels")
+        .and_then(Value::as_array)
+        .map(|rows| rows.iter().filter_map(class_value).collect())
+        .unwrap_or_default();
+    // The bound class is the one flagged myClass; otherwise the first class the teacher runs.
+    let primary = classes
+        .iter()
+        .find(|class| class["myClass"] == json!(true))
+        .or_else(|| classes.first());
+    let class_names = class_names_of(&classes);
+    let class_name = primary
+        .and_then(|class| class["className"].as_str())
+        .filter(|text| !text.is_empty())
+        .map(str::to_string)
+        .or_else(|| class_names.first().cloned())
+        .unwrap_or_else(|| "未提供课程".to_string());
+    Some(json!({
+        "id": format!("api-{mid}"),
+        "name": name,
+        "title": "教师",
+        "className": class_name,
+        "staffNo": staff_no_of(obj),
+        "tags": class_names,
+        "classId": primary.map(|class| class["cid"].clone()),
+        "teacherMid": mid,
+        "classes": classes,
+        "isBound": bool_field(obj, &["myTeacher"]).unwrap_or(false),
+    }))
+}
+
+/// The teacher binding read's table: `student/get/class`'s `data` document in, the display-shaped
+/// teacher rows plus the semester flags out (the `TeacherMapping` mapping, 2026-12-17 下放).
+///
+/// Request: `{"data":<student/get/class 的 data>}`. The answer:
+/// `{"teachers":[{id,name,title,className,staffNo,tags,classId,teacherMid,classes,isBound}…],
+/// "quitClass":<bool>,"semesterName":<string>|null,"boundTeacher":<id>|null}` — `boundTeacher` is
+/// the row the server flagged `myTeacher` (first if several), `null` when every row is false, which
+/// is what a quit semester looks like. Rows are deduplicated on `mid`, first wins.
+pub fn teacher_list(input: &str) -> String {
+    let request = match serde_json::from_str::<Value>(input) {
+        Ok(value) => value,
+        Err(error) => return json!({ "error": format!("invalid input: {error}") }).to_string(),
+    };
+    let Some(data) = request.get("data").filter(|value| !value.is_null()) else {
+        return json!({ "error": "missing data" }).to_string();
+    };
+    let Some(obj) = data.as_object() else {
+        return json!({ "error": "data is not an object" }).to_string();
+    };
+    let rows = obj.get("teacherResModels").and_then(Value::as_array);
+    let mut teachers = Vec::new();
+    let mut seen: std::collections::HashSet<i64> = std::collections::HashSet::new();
+    for row in rows.into_iter().flatten() {
+        let Some(teacher) = teacher_value(row) else { continue };
+        let mid = teacher["teacherMid"].as_i64().unwrap_or(0);
+        if !seen.insert(mid) {
+            continue;
+        }
+        teachers.push(teacher);
+    }
+    let bound = teachers
+        .iter()
+        .find(|teacher| teacher["isBound"] == json!(true))
+        .map(|teacher| teacher["id"].clone());
+    json!({
+        "teachers": teachers,
+        "quitClass": int_field(obj, &["quitClass"]).unwrap_or(0) == 1,
+        "semesterName": text_field(obj, &["semesterName"]),
+        "boundTeacher": bound,
+    })
+    .to_string()
+}
+
+
 
 /// The mod's `validDate`, first slot that carries one, strict `YYYY-MM-DD`.
 fn mod_season(request: &Value) -> Option<(i64, i64)> {
@@ -750,5 +877,98 @@ mod tests {
             answer["window"]["endDay"],
             credited::date_string_to_day("2026-12-27").unwrap(),
         );
+    }
+
+    #[test]
+    fn the_teacher_table_maps_the_rows_and_finds_the_binding() {
+        // The RemoteTeacherRepositoryTest fixture: myClass wins over the first class, the tags
+        // carry every class name in server order.
+        let data = json!({
+            "quitClass": 0,
+            "semesterName": "2026-2027 学年第一学期",
+            "teacherResModels": [
+                {
+                    "mid": 9001, "teacherName": "林知夏", "campusId": "C-01", "myTeacher": true,
+                    "classResModels": [
+                        {"cid": 401, "className": "2024 级体育 1 班", "studentCount": 42, "maxStudent": 50, "myClass": true},
+                        {"cid": 402, "className": "2024 级体育 2 班", "studentCount": 38, "maxStudent": 50, "myClass": false},
+                    ],
+                },
+            ],
+        });
+        let answer: Value = serde_json::from_str(&teacher_list(&json!({ "data": data }).to_string())).unwrap();
+        let lin = &answer["teachers"][0];
+        assert_eq!(lin["id"], "api-9001");
+        assert_eq!(lin["name"], "林知夏");
+        assert_eq!(lin["staffNo"], "C-01");
+        assert_eq!(lin["teacherMid"], 9001);
+        assert_eq!(lin["classId"], 401, "the myClass row is the binding target");
+        assert_eq!(lin["className"], "2024 级体育 1 班");
+        assert_eq!(lin["tags"], json!(["2024 级体育 1 班", "2024 级体育 2 班"]));
+        assert_eq!(lin["isBound"], true);
+        assert_eq!(answer["boundTeacher"], "api-9001");
+        assert_eq!(answer["quitClass"], false);
+        assert_eq!(answer["semesterName"], "2026-2027 学年第一学期");
+    }
+
+    #[test]
+    fn the_teacher_table_drops_unusable_rows_and_keeps_document_order() {
+        let data = json!({
+            "teacherResModels": [
+                {"mid": 0, "teacherName": "没有 id"},
+                {"mid": 9003, "teacherName": ""},
+                {"mid": 9004, "teacherName": "苏遥"},
+                {"mid": 9004, "teacherName": "苏遥重复"},
+            ],
+        });
+        let answer: Value = serde_json::from_str(&teacher_list(&json!({ "data": data }).to_string())).unwrap();
+        let teachers = answer["teachers"].as_array().unwrap();
+        assert_eq!(teachers.len(), 1, "mid=0, blank name and the duplicate collapse");
+        assert_eq!(teachers[0]["name"], "苏遥", "first row wins the dedupe, like distinctBy");
+    }
+
+    #[test]
+    fn the_teacher_table_survives_the_bound_row_shape_change() {
+        // The bound teacher's rows keep only the myClass class and the counts turn null
+        // (知识库 §老师与选课). Defaults hold where the wire carries nothing.
+        let data = json!({
+            "teacherResModels": [
+                {"mid": 9002, "teacherName": "周衍", "myTeacher": true,
+                 "classResModels": [{"cid": 501, "className": "体能训练中心", "myClass": true,
+                                     "maxStudent": null, "studentCount": null}]},
+                {"mid": 7001, "teacherName": "陈默"},
+            ],
+        });
+        let answer: Value = serde_json::from_str(&teacher_list(&json!({ "data": data }).to_string())).unwrap();
+        let teachers = answer["teachers"].as_array().unwrap();
+        assert_eq!(teachers[0]["classId"], 501);
+        assert_eq!(teachers[0]["classes"][0]["maxStudent"], serde_json::Value::Null, "null stays null");
+        assert_eq!(teachers[0]["classes"][0]["studentCount"], serde_json::Value::Null);
+        assert_eq!(teachers[1]["className"], "未提供课程", "no classes → the constant");
+        assert!(teachers[1]["classId"].is_null());
+        assert!(teachers[1]["staffNo"].is_null());
+        assert_eq!(answer["boundTeacher"], "api-9002");
+    }
+
+    #[test]
+    fn the_teacher_table_reads_the_quit_semester_and_refuses_malformed_input() {
+        // The captured quit-semester read: quitClass=1, no myTeacher anywhere, no bound teacher.
+        let data = json!({
+            "quitClass": 1,
+            "semesterName": "2026-2027-1",
+            "teacherResModels": [
+                {"mid": 9001, "teacherName": "林知夏", "myTeacher": false,
+                 "classResModels": [{"cid": 401, "className": "田径", "myClass": false}]},
+            ],
+        });
+        let answer: Value = serde_json::from_str(&teacher_list(&json!({ "data": data }).to_string())).unwrap();
+        assert_eq!(answer["quitClass"], true);
+        assert_eq!(answer["boundTeacher"], serde_json::Value::Null, "every row false → nothing bound");
+        assert_eq!(answer["teachers"][0]["isBound"], false);
+
+        let answer: Value = serde_json::from_str(&teacher_list(&json!({}).to_string())).unwrap();
+        assert_eq!(answer["error"], "missing data");
+        let answer: Value = serde_json::from_str(&teacher_list(&json!({ "data": [] }).to_string())).unwrap();
+        assert_eq!(answer["error"], "data is not an object");
     }
 }
