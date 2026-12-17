@@ -654,8 +654,8 @@ fn hms_span(pair: &[serde_json::Value], index: usize) -> Result<(i64, i64, i64, 
 /// Absent spans leave the draft without a window, which is a refusal (`NoWindow`): admission is
 /// not a free pass when the rule carried none.
 ///
-/// Answer `{"refusal":<Refusal>}` when admission refuses (nothing was built, nothing was sent);
-/// otherwise `{"steps":[…]}` in chain order (`accepted` / `stopped` / `failed`, each with the
+/// Answer `{"refusal":"<sentence>"}` when admission refuses (nothing was built, nothing was
+/// sent); otherwise `{"steps":[…]}` in chain order (`accepted` / `stopped` / `failed`, each with the
 /// step's `ApiResult` or failure reason), plus `{"packet":{"body","envelope","objectKey",
 /// "signature"}}` and the stamped clocks — the same packet fields `buildRunPacket` answers with,
 /// so the caller's trace can quote what was built even when a later step stopped the chain.
@@ -720,8 +720,12 @@ pub fn submit_chain_json(input: &str) -> String {
     let stamped = match crate::session::submit::stamp(&draft) {
         Ok(stamped) => stamped,
         Err(refusal) => {
-            return json!({ "refusal": serde_json::to_value(refusal).unwrap_or(json!(null)) })
-                .to_string()
+            // The Debug sentence, not the serde enum object: the Kotlin door reads `refusal` as a
+            // primitive (`RunUploadRepository.submitViaCore`), and a data-carrying variant
+            // serialized as `{"StopOutsideWindow":{..}}` skipped that gate — the caller then
+            // saw "steps missing" and reported 上传结果解析失败 instead of the admission refusal
+            // (2026-12-17, both night uploads on 0.7.0-debug hit exactly that).
+            return json!({ "refusal": format!("{refusal:?}") }).to_string()
         }
     };
     let client = crate::http::UreqHttpClient::new();
@@ -831,6 +835,10 @@ mod submit_chain_tests {
         let answer = submit_chain_json(&request);
         assert!(answer.contains(r#""refusal""#), "{answer}");
         assert!(answer.contains("NoWindow"), "{answer}");
+        // The gate the 2026-12-17 night uploads missed: `refusal` is a primitive, never a
+        // serde object — the Kotlin door's `takeIf { isJsonPrimitive }` skips objects and
+        // falls through to "steps missing" (上传结果解析失败).
+        assert!(answer.contains(r#""refusal":"NoWindow""#), "{answer}");
         assert!(!answer.contains(r#""packet""#), "{answer}");
     }
 
@@ -875,6 +883,9 @@ mod submit_chain_tests {
         let answer = submit_chain_json(&request);
         assert!(answer.contains(r#""refusal""#), "{answer}");
         assert!(answer.contains("StopOutsideWindow"), "{answer}");
+        // Same gate: a data-carrying variant must still ride as a Debug string, the shape the
+        // Kotlin door reads (`RunUploadRepositoryTest` feeds exactly this form).
+        assert!(answer.contains(r#""refusal":"StopOutsideWindow"#), "{answer}");
         assert!(!answer.contains(r#""packet""#), "{answer}");
     }
 
