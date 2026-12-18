@@ -1,4 +1,4 @@
-//! The school mod: download, parse, and the attributes a signed-in session carries for its campus.
+//! The school mod: download, parse, and the attributes the client keeps for its campus.
 //!
 //! A mod is one JSON document per campus, published by `yaw-world-school-modules` over jsDelivr
 //! and fetched through [`crate::source::fetch_text`] (the 45 s CDN budget, the CDN `User-Agent`).
@@ -12,7 +12,7 @@
 //! ## Two keys, spelled out once
 //!
 //! The mod's file name hashes the campus name **verbatim** (SHA-256, first seven hex chars, no
-//! normalization) — the mods repository's own rule. The name is the session's, never the file's:
+//! normalization) — the mods repository's own rule. The name is the client's, never the file's:
 //! the mod document does not carry it, the file name's hash prefix is the only binding. The
 //! client's run-area / road-overlay caches key on the *folded* digest
 //! ([`crate::data::school_key::digest_of`]). They are different keys for different stores and
@@ -22,7 +22,7 @@
 //! ## No state in this module
 //!
 //! Downloads and parsing are pure functions over their inputs: a caller holds the parsed answer
-//! as long as it wants (the Android client keeps it on the session object), and a re-parse costs
+//! as long as it wants (the Android client keeps it for as long as it runs), and a re-parse costs
 //! nothing but the CPU. The one thing that would want a cache — the manifest — is fetched fresh
 //! on every download that needs it; jsDelivr serves it from edge caches and the caller is the
 //! one that knows when its copy went stale.
@@ -50,7 +50,7 @@ const MODS_REPO: &str = "https://testingcf.jsdelivr.net/gh/demoliisher/yaw-world
 pub const HASH_CHARS: usize = 7;
 
 /// The mod's file hash: SHA-256 (lowercase hex) of the campus name **verbatim** — the
-/// session's own spelling, no normalization — cut to [`HASH_CHARS`]. See the module docs for
+/// client's own spelling, no normalization — cut to [`HASH_CHARS`]. See the module docs for
 /// why this is not [`crate::data::school_key::digest_of`].
 pub fn mod_hash(school: &str) -> String {
     crate::crypto::sha256_hex(school.as_bytes()).chars().take(HASH_CHARS).collect()
@@ -249,7 +249,7 @@ pub struct ValidDateSpan {
 /// than the mod's `policy` or `fence` — so the client reads it instead of reverse-geocoding
 /// per run.
 
-/// The parsed mod: the attributes a session reads off its campus.
+/// The parsed mod: the attributes the client reads off its campus.
 ///
 /// Built by [`parse_mod`] from the document text, so a client can re-parse a cached copy at any
 /// time and a failed parse names the section that was missing.

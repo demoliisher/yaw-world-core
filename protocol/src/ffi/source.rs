@@ -6,9 +6,9 @@
 //! caller — "the input was wrong" is a bug in the app, "the CDN timed out" is a Tuesday.
 //!
 //! `sourceGeojson` is the generic case (fetch the URL you hold, get the text); the school mod has
-//! its own fetch-with-parse under `session::school_mod_download_json`. The reverse geocoders that
-//! used to live beside it were retired with the runtime geocode chain (2026-12-14) — the upload's
-//! `address` is the school mod's `meta.address.city`.
+//! its own fetch-with-parse under `ffi/session.rs`'s `school_mod_download_json`. The reverse
+//! geocoders that used to live beside it were retired with the runtime geocode chain (2026-12-14)
+//! — the upload's `address` is the school mod's `meta.address.city`.
 //!
 //! The entry point builds its own `UreqHttpClient`: no global client, no pool shared across
 //! calls. `ureq` pools per `Agent` and this crate has no long-lived one, so a call costs a fresh

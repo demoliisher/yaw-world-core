@@ -21,7 +21,7 @@
 //!   soon as the mod arrives, and before that it must still render: blank or unparsable text
 //!   reads as "no bounds, no windows" (no truncation, only `complete` can invalidate), the
 //!   reading `CreditedMileage.boundsOf` and `isInvalidRun` gave it. This is deliberately
-//!   softer than [`crate::session::school::parse_mod`], which fast-fails on a partial mod.
+//!   softer than [`crate::school::parse_mod`], which fast-fails on a partial mod.
 
 /// The rule's two truncation levels; `0` means the level is absent — nothing to truncate on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]

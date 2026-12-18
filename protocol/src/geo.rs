@@ -1,8 +1,7 @@
-//! Plane geometry shared by the track generator (`track.rs`), the run collector (`collect/`) and
-//! every layer that names a coordinate: `GeoPoint` lives here rather than under `api/report/`
-//! because the data layer (`data/`) and the session layer (`session/checkpoints`) hold points
-//! without reading anything else of the packet, and a data-layer import of the protocol layer
-//! would be a layering inversion.
+//! Plane geometry for every layer that names a coordinate: `GeoPoint` lives here rather than under
+//! `api/report/` because the data layer (`data/`) and the session layer (`session/checkpoints`)
+//! hold points without reading anything else of the packet, and a data-layer import of the
+//! protocol layer would be a layering inversion.
 //!
 //! The polygon test is a lat/lon ray cast, not a spherical one. At campus scale (a few kilometres)
 //! the equirectangular plane and the sphere answer "is this point inside this ring" the same way
@@ -57,6 +56,20 @@ impl GeoPoint {
             longitude: z * theta.cos() + 0.0065,
         }
     }
+}
+
+/// `CoordinateTransforms.bd09ToGcj02`: the BD-09 inverse, the de-facto algorithm.
+///
+/// Takes the bare lat/lng pair the server's answer carries (a point not yet a `GeoPoint`) and
+/// returns the GCJ-02 pair; [`GeoPoint::to_bd09`] is its forward. The five-point parse
+/// (`api/points.rs`) reads the answer's bare `lon/lat` pairs through it.
+pub fn bd09_to_gcj02(latitude: f64, longitude: f64) -> (f64, f64) {
+    let x_pi = std::f64::consts::PI * 3000.0 / 180.0;
+    let x = longitude - 0.0065;
+    let y = latitude - 0.006;
+    let z = (x * x + y * y).sqrt() - 0.00002 * (y * x_pi).sin();
+    let theta = y.atan2(x) - 0.000003 * (x * x_pi).cos();
+    (z * theta.sin(), z * theta.cos())
 }
 
 /// Ray casting over a closed ring whose first vertex is not repeated, on the lat/lon plane.

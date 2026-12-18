@@ -11,6 +11,9 @@
 //! - [`envelope`] is the `{d,h,k,p,t}` wire shape.
 //! - [`headers`] builds the 23 common headers and the two signatures.
 //! - [`obs_read`] reads the OBS track object back (ticket, signed URL, per-column gzip+Base64).
+//! - [`points`] is the five-point checkpoint request and the lenient parse of its answer table.
+//! - [`forms`] is the read-side form tables: the server's documents in, the display-shaped
+//!   fields (with unit normalisation) out — record detail, history list, semester card, teacher list.
 //! - [`report`] assembles the 45-key upload packet with its two signatures.
 //!
 //! Track generation moved to the yaw-world-running-simulator crate (2026-12-04): this layer

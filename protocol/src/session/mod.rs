@@ -1,7 +1,8 @@
-//! The `session/` layer: who is logged in, and how a live run's checkpoints progress.
+//! The `session/` layer: who is logged in, how a live run's checkpoints progress, and how a
+//! finished record gets submitted.
 //!
-//! Two things live here, and they share a directory because they share a subject — the state a run
-//! carries between two of its own steps:
+//! Two things live here as *state*, and they share a directory because they share a subject —
+//! the state a run carries between two of its own steps:
 //!
 //! - [`Session`] / [`DeviceProfile`]: the identity the gateway's header block signs with, and the
 //!   device block the server binds a token to. Also the *shape* of that document, so a client hands
@@ -10,13 +11,19 @@
 //!   "did this fix pass one", which the client used to compute in Kotlin (and duplicate by hand into
 //!   its persisted state).
 //!
-//! **What is not here yet: the run's own state machine.** Start → fixes → judgement → finish →
-//! upload still lives in the client's `RunSessionController`, because each of those steps is tied to
-//! something this crate deliberately does not own: the location subscription, the foreground
-//! service, the on-disk session document and the upload queue. The parts that have an answer
-//! independent of the platform are already here — the ten-second window (`collect/sampler.rs`), the
-//! accept/reject score (`collect/score.rs`), and now the checkpoint progress — and the controller
-//! calls them.
+//! [`submit`] is not state but the offline half of a submission: admission by the school's
+//! `validTime` window, the `startTime` stamp, the packet, and the four wire steps with their
+//! per-step outcomes. It lives here because it signs with a [`Session`] and answers "may this
+//! record leave now" — a question about the session's clocks, not about the packet's bytes.
+//! The run's *online* state machine (the location subscription, the foreground service, the
+//! on-disk session document and the upload queue) still lives in the client's
+//! `RunSessionController`, because each of those steps is tied to something this crate
+//! deliberately does not own. The parts that have an answer independent of the platform are
+//! here — the ten-second window (`collect/sampler.rs`), the accept/reject score
+//! (`collect/score.rs`), the checkpoint progress (`checkpoints`) — and the controller calls them.
+//!
+//! The school mod document is a different subject: its download and parse live in the crate's
+//! `school` module, and the submission chain only reads the parsed `validTime` window off it.
 //!
 //! Field set of [`Session`]: uid, token, unid, account, device plus the two fields the official
 //! client needs on top of it:
@@ -33,7 +40,6 @@
 //! `error 10121` (this account is already logged in on another device). The reference values live in `DeviceProfile::reference`.
 
 pub mod checkpoints;
-pub mod school;
 pub mod submit;
 
 use serde::{Deserialize, Serialize};

@@ -13,22 +13,12 @@
 //!   a shape it does not recognise answers an empty list, because the caller reports emptiness —
 //!   the original's reading after it once silently disabled the start button.
 //!
-//! `bd09_to_gcj02` is `CoordinateTransforms.bd09ToGcj02`; core had only the forward transform
-//! because the packet writes BD-09 and never reads it back.
+//! A bare `lon/lat` pair goes through `crate::geo::bd09_to_gcj02`
+//! (`CoordinateTransforms.bd09ToGcj02`); its forward lives beside it as `GeoPoint::to_bd09`.
 
-use crate::api::report::GeoPoint;
+use crate::geo::{bd09_to_gcj02, GeoPoint};
 use crate::session::Session;
 use serde_json::{json, Value};
-
-/// `CoordinateTransforms.bd09ToGcj02`: the BD-09 inverse, the de-facto algorithm.
-pub fn bd09_to_gcj02(latitude: f64, longitude: f64) -> (f64, f64) {
-    let x_pi = std::f64::consts::PI * 3000.0 / 180.0;
-    let x = longitude - 0.0065;
-    let y = latitude - 0.006;
-    let z = (x * x + y * y).sqrt() - 0.00002 * (y * x_pi).sin();
-    let theta = y.atan2(x) - 0.000003 * (x * x_pi).cos();
-    (z * theta.sin(), z * theta.cos())
-}
 
 /// One checkpoint as the answer's table form: the server's own fields plus the read-back
 /// coordinates, both datums available through the body's `lon/lat` when it sent them.
@@ -394,7 +384,7 @@ mod tests {
     #[test]
     fn a_bare_pair_goes_through_the_bd09_inverse() {
         let (gcj_lat, gcj_lng) = bd09_to_gcj02(22.47, 113.41);
-        let back = to_bd09(GeoPoint { latitude: gcj_lat, longitude: gcj_lng });
+        let back = GeoPoint { latitude: gcj_lat, longitude: gcj_lng }.to_bd09();
         assert!((back.latitude - 22.47).abs() < 1e-3 && (back.longitude - 113.41).abs() < 1e-3, "the transform is not closed-form invertible; the round trip is approximate");
         let points = parse_points(&json!({"point": {"id": 3, "name": "solo", "lon": 113.41, "lat": 22.47}}));
         assert_eq!(points.len(), 1);
@@ -403,16 +393,8 @@ mod tests {
         assert!((moved.latitude - 22.47).abs() > 1e-5 || (moved.longitude - 113.41).abs() > 1e-5);
         // And the forward transform puts the pair's own BD-09 numbers back (the tuple the
         // fixture started from), the round trip being approximate at ~2e-7°.
-        let forward = to_bd09(moved);
+        let forward = moved.to_bd09();
         assert!((forward.latitude - 22.47).abs() < 1e-3 && (forward.longitude - 113.41).abs() < 1e-3);
-    }
-
-    fn to_bd09(point: GeoPoint) -> GeoPoint {
-        let x_pi = std::f64::consts::PI * 3000.0 / 180.0;
-        let z = (point.longitude * point.longitude + point.latitude * point.latitude).sqrt()
-            + 0.00002 * (point.latitude * x_pi).sin();
-        let theta = point.latitude.atan2(point.longitude) + 0.000003 * (point.longitude * x_pi).cos();
-        GeoPoint { latitude: z * theta.sin() + 0.006, longitude: z * theta.cos() + 0.0065 }
     }
 
     /// Unrecognised shapes answer empty, and an id-less point keeps its coordinate fallback.

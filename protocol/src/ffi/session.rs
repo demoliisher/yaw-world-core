@@ -323,7 +323,7 @@ pub fn school_mod_manifest_json(input: &str) -> String {
     };
     let budget = millis_or(&request, "timeoutMillis", 45_000);
     let client = crate::http::UreqHttpClient::new();
-    match crate::session::school::manifest_refs(&client, school, budget) {
+    match crate::school::manifest_refs(&client, school, budget) {
         Ok((hash, refs)) => json!({
             "ok": true,
             "hash": hash,
@@ -333,7 +333,7 @@ pub fn school_mod_manifest_json(input: &str) -> String {
         Err(failure) => json!({
             "ok": false,
             "failure": failure.to_string(),
-            "notPublished": matches!(failure, crate::session::school::ModError::NotPublished { .. }),
+            "notPublished": matches!(failure, crate::school::ModError::NotPublished { .. }),
         })
         .to_string(),
     }
@@ -355,7 +355,7 @@ pub fn school_mod_download_json(input: &str) -> String {
     let at_ref = request.get("ref").and_then(serde_json::Value::as_str);
     let budget = millis_or(&request, "timeoutMillis", 45_000);
     let client = crate::http::UreqHttpClient::new();
-    match crate::session::school::download_mod(&client, school, budget, at_ref) {
+    match crate::school::download_mod(&client, school, budget, at_ref) {
         Ok(fetch) => match serde_json::to_value(&fetch.doc) {
             Ok(doc) => json!({
                 "ok": true,
@@ -370,8 +370,8 @@ pub fn school_mod_download_json(input: &str) -> String {
         Err(failure) => json!({
             "ok": false,
             "failure": failure.to_string(),
-            "notPublished": matches!(failure, crate::session::school::ModError::NotPublished { .. }),
-            "parseFailed": matches!(failure, crate::session::school::ModError::Parse(_)),
+            "notPublished": matches!(failure, crate::school::ModError::NotPublished { .. }),
+            "parseFailed": matches!(failure, crate::school::ModError::Parse(_)),
         })
         .to_string(),
     }
@@ -389,7 +389,7 @@ pub fn school_mod_parse_json(input: &str) -> String {
         Some(text) if !text.is_empty() => text,
         _ => return err("missing text"),
     };
-    match crate::session::school::parse_mod(text) {
+    match crate::school::parse_mod(text) {
         Ok(doc) => match serde_json::to_value(&doc) {
             Ok(value) => json!({ "ok": true, "doc": value }).to_string(),
             Err(cause) => err(&format!("mod doc: {cause}")),
@@ -468,7 +468,7 @@ pub fn five_point_json(input: &str) -> String {
         request.get("latitude").and_then(serde_json::Value::as_f64),
         request.get("longitude").and_then(serde_json::Value::as_f64),
     ) {
-        (Some(latitude), Some(longitude)) => crate::api::report::GeoPoint { latitude, longitude },
+        (Some(latitude), Some(longitude)) => crate::geo::GeoPoint { latitude, longitude },
         _ => return err("missing latitude/longitude"),
     };
     let selected_unid = match request.get("selectedUnid").and_then(serde_json::Value::as_i64) {
