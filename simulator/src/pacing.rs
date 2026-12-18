@@ -1,6 +1,6 @@
 //! Speed scheduling and cadence derivation for a scoring run.
 //!
-//! Matches Python `routing/pacing.py`. Four effects shape the speed along
+//! Derived from Python `routing/pacing.py`. Four effects shape the speed along
 //! the route: the map's speed-factor zones, stamina & rests, the checkpoint
 //! dwell (a random reading spell per checkpoint), and slow spots (corners
 //! plus the map's marked junctions). Speed never jumps: the actual speed
@@ -66,9 +66,14 @@ pub const STAMINA_DECAY_MAX_PCT: f64 = 95.0; // slider: x0.95
 pub const ACCEL_MIN_MPS2: f64 = 0.5;
 pub const ACCEL_MAX_MPS2: f64 = 1.2;
 
-// Endurance fade: a run bout's pace scales with the pool (down to the
-// floor when it is empty) and with the pool's current full mark.
-pub const FIT_FLOOR: f64 = 0.85;
+// Fatigue fade: the pace falls logarithmically with the distance already run
+// (walking, resting and checkpoint dwells do not count) and bottoms out at
+// the slowest sustainable jog, a fixed fraction of the slider's cruise that
+// stays above the walk. Fatigue never recovers — rests refill the pool but
+// not the pace — so a long run's pace converges on the jog floor.
+pub const JOG_FRAC: f64 = 0.75; // jog floor as a fraction of the cruise
+pub const FATIGUE_K: f64 = 0.18; // pace lost per ln unit of run distance
+pub const FATIGUE_L0: f64 = 1000.0; // metres: the fade's distance scale
 pub const WAVE_PHI: f64 = 0.65; // AR(1): the pace wobble is a slow variable
 pub const WAVE_SIGMA: f64 = 0.03; // ±3% window-to-window pace scatter
 
@@ -337,6 +342,7 @@ impl<'a> SpeedScheduler<'a> {
         let dt = DT_SEC;
         let mut stamina_cap = self.stamina_max;
         let mut stamina = stamina_cap;
+        let mut run_m = 0.0; // distance already run: drives the fatigue fade
         let mut v_now = 0.0;
         let mut wave = self.rng.gauss(WAVE_SIGMA);
         let wave_norm = (1.0 - WAVE_PHI * WAVE_PHI).sqrt();
@@ -388,15 +394,13 @@ impl<'a> SpeedScheduler<'a> {
             } else {
                 // The mod's own pace multiplier at this spot (1.0 off-zone).
                 let base = run_road_here(self.run_road, (self.factor_test)(p.0, p.1));
-                // Endurance shapes the run: a bout fades with the pool, and
-                // every rest drops the whole pace one notch.
-                let frac = if stamina_cap > 0.0 { stamina / stamina_cap } else { 0.0 };
-                let fresh = stamina_cap / self.stamina_max;
+                // Fatigue shapes the pace; the pool only decides when a rest
+                // is due. The cap's own decay (per rest) shortens each bout
+                // but does not touch the speed.
+                let fatigue =
+                    (1.0 - FATIGUE_K * (1.0 + run_m / FATIGUE_L0).ln()).max(JOG_FRAC);
                 wave = WAVE_PHI * wave + self.rng.gauss(WAVE_SIGMA * wave_norm);
-                let mut run_speed = base * fresh
-                    * (FIT_FLOOR + (1.0 - FIT_FLOOR) * frac)
-                    * (1.0 + wave)
-                    * approach;
+                let mut run_speed = base * fatigue * (1.0 + wave) * approach;
                 run_speed = run_speed.max(self.walk);
                 if s >= self.walk_from_m {
                     // Walk home: the run is over, stamina is irrelevant.
@@ -440,6 +444,9 @@ impl<'a> SpeedScheduler<'a> {
                 .min((self.finish_at_m - s).max(0.0));
             speeds.push(step);
             running.push(gait);
+            if gait {
+                run_m += step;
+            }
             match pool_mode {
                 2 => {
                     // The pool climbs linearly to the decayed cap.
