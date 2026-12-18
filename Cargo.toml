@@ -1,0 +1,18 @@
+[workspace]
+members = ["protocol", "simulator"]
+resolver = "2"
+
+# The release profile is defined once here: in a workspace, profiles only take
+# effect when set on the root manifest. Size over speed — the .so files ride
+# inside the APK and their hot paths (crypto, JSON) are sub-millisecond either
+# way (protocol measured −26% bytes vs opt-level 3, simulator −12%, with tests
+# green). Panic = abort drops the landing pads (~10%): nothing catches unwinds
+# here, and a Rust panic inside a JNI call is an unrecoverable programming
+# error either way — the process dies loudly. One CGU gives LLVM the whole
+# crate for inlining/dead-code (~5% more off); build time is fine.
+[profile.release]
+lto = true
+opt-level = "s"
+panic = "abort"
+codegen-units = 1
+strip = true

@@ -1,9 +1,9 @@
-# yaw-world-protocol
+# protocol
 
 The protocol core of [Yaw World](https://github.com/ShizkMoon/Yaw-World-Android), a third-party
 Android client for the Sports World Campus running app. Everything that speaks the network —
 the official protocol plus third-party HTTP — lives in this Rust crate; the Kotlin app is the
-front end only, and consumes this crate as a prebuilt `libyaw_world_protocol.so`.
+front end only, and consumes this crate as a prebuilt `libprotocol.so`.
 
 ## What it does
 
@@ -43,5 +43,5 @@ The school road network comes from
 
 ## License
 
-[PolyForm Noncommercial 1.0.0](LICENSE) — use, modification and redistribution for
+the [PolyForm Noncommercial 1.0.0](../LICENSE) — use, modification and redistribution for
 noncommercial purposes; commercial distribution requires separate permission.

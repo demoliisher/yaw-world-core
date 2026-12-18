@@ -1,4 +1,4 @@
-# yaw-world-running-simulator
+# simulator
 
 The realistic-trajectory library of [Yaw World](https://github.com/ShizkMoon/Yaw-World-Android), a
 third-party Android client for the Sports World Campus running app (**Rust**): feed it a school mod
@@ -30,19 +30,19 @@ parsing layer; this library takes GCJ-02 only. `is_fixed` points sort last (the 
 | --- | --- |
 | `simulator` lib crate | Rust programs depend on it directly with `cargo` (e.g. the desktop yaw-world-windows) |
 | `libsimulator.so` + the app's `NativeSimulator` | The Android client yaw-world-android: the JNI door built with `--features jni-bridge`, entries `simRun` and `version`; the request/answer documents are documented in `src/ffi.rs`. A mod without a roads segment is refused (`mod: mod has no roads`): the record generator needs a road network to plan through |
-| `yaw-world-running-simulator-cli` binary | Scripted use: `--mod + --start + --seed` in, RunRecord JSON out |
+| `simulator-cli` binary | Scripted use: `--mod + --start + --seed` in, RunRecord JSON out |
 
 ## CLI usage
 
 ```bash
 # Bench mode (checkpoints scattered locally, not uploadable)
-yaw-world-running-simulator-cli --mod collected/73d8d63.json \
+simulator-cli --mod collected/73d8d63.json \
              --start "113.4127166,22.47571269" \
              --seed 42 --gender male \
              --out record.json
 
 # Production mode (checkpoints from the server, uploadable)
-yaw-world-running-simulator-cli --mod collected/73d8d63.json \
+simulator-cli --mod collected/73d8d63.json \
              --start "113.4127166,22.47571269" \
              --points points.json \
              --seed 42 --gender male \
@@ -107,9 +107,9 @@ section (local planning notes, not published).
 
 - **yaw-world-school-modules**: the mod data source (delivered over jsDelivr); this library only
   consumes its parsed result.
-- **yaw-world-protocol**: the two repositories each ship one `.so` and do not depend on each other.
-  The protocol crate asks the server for the checkpoints; the Android client parses them and feeds
-  them in through `simRun`'s request document.
+- **protocol**: a sibling crate in this workspace; the two ship one `.so` each and do not depend on
+  each other. The protocol crate asks the server for the checkpoints; the Android client parses
+  them and feeds them in through `simRun`'s request document.
 
 ## Development
 
@@ -118,8 +118,8 @@ cargo test          # 64 tests: unit + real-mod integration
 cargo build --release
 ```
 
-The integration test reads the workspace's `yaw-world-school-modules/collected/73d8d63.json` and
-skips automatically when the file is missing.
+The integration test reads the sibling checkout's `yaw-world-school-modules/collected/73d8d63.json`
+and skips automatically when the file is missing.
 
 The Android artifact (`libsimulator.so`) is not built by hand: yaw-world-android's Gradle build
 compiles this crate with cargo-ndk (`--release --features jni-bridge`) whenever it packages an
@@ -129,4 +129,4 @@ default feature; a `.so` built without it carries no `NativeSimulator_` symbols 
 
 ## License
 
-PolyForm Noncommercial 1.0.0 — see [LICENSE](LICENSE).
+PolyForm Noncommercial 1.0.0 — see the [root LICENSE](../LICENSE).

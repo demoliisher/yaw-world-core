@@ -33,12 +33,3 @@ jni-bridge = ["jni"]
 [dev-dependencies]
 # (none: std only, like the Python original)
 
-[profile.release]
-lto = true
-# Size over speed, same rationale as yaw-world-protocol: the .so rides in the APK, measured
-# −12% bytes vs opt-level 3 with tests green.
-opt-level = "s"
-# Panic = abort drops the landing pads; nothing catches unwinds here.
-panic = "abort"
-codegen-units = 1
-strip = true
