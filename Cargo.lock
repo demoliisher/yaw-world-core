@@ -140,6 +140,24 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2459377285ad874054d797f3ccebf984978aa39129f6eafde5cdc8315b612f8"
 
 [[package]]
+name = "core"
+version = "0.1.0"
+dependencies = [
+ "aes",
+ "base64 0.22.1",
+ "flate2",
+ "jni",
+ "md5",
+ "rand",
+ "rsa",
+ "serde",
+ "serde_json",
+ "sha2",
+ "unicode-normalization",
+ "ureq",
+]
+
+[[package]]
 name = "cpufeatures"
 version = "0.2.17"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -490,24 +508,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "protocol"
-version = "0.1.0"
-dependencies = [
- "aes",
- "base64 0.22.1",
- "flate2",
- "jni",
- "md5",
- "rand",
- "rsa",
- "serde",
- "serde_json",
- "sha2",
- "unicode-normalization",
- "ureq",
-]
-
-[[package]]
 name = "quote"
 version = "1.0.47"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -706,16 +706,6 @@ name = "simd-adler32"
 version = "0.3.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3a219298ac11a56ea9a6d2120044824d6f01aeb034955e7af7bc16858527deea"
-
-[[package]]
-name = "simulator"
-version = "0.1.0"
-dependencies = [
- "jni",
- "serde",
- "serde_json",
- "sha2",
-]
 
 [[package]]
 name = "smallvec"

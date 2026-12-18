@@ -1,5 +1,5 @@
 [workspace]
-members = ["protocol", "simulator"]
+members = ["core"]
 resolver = "2"
 
 # The release profile is defined once here: in a workspace, profiles only take
