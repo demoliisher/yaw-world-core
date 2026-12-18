@@ -1,9 +1,9 @@
 //! Simulation parameters: the built-in default table plus per-call overrides.
 //!
-//! The constants live in [`crate::pacing`]; a client config overrides any
+//! The constants live in [`crate::motion::pacing`]; a client config overrides any
 //! subset through [`SimParams`], validated at construct (fast-fail).
 
-use crate::pacing;
+use crate::motion::pacing;
 
 /// Every macroscopic knob of one simulated run. Defaults reproduce the
 /// observed sample runs.

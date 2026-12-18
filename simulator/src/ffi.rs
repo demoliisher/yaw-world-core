@@ -477,7 +477,7 @@ pub fn sim_preview_json(input: &str) -> String {
     if let Some(error) = raw.get("error").and_then(serde_json::Value::as_str) {
         return err(error);
     }
-    let record: crate::pipeline::RunRecord = match serde_json::from_value(raw) {
+    let record: crate::run::record::RunRecord = match serde_json::from_value(raw) {
         Ok(record) => record,
         Err(error) => return err(&format!("raw is not a RunRecord: {error}")),
     };

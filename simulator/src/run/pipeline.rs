@@ -1,82 +1,21 @@
 //! The simulate() facade: one seed reproduces one whole record.
 //!
 //! Matches Python `pipeline.py`: road graph from the mod, stroll wander,
-//! speed schedule, cadence, altitude, folded into one frozen `RunRecord`.
+//! speed schedule, cadence, altitude, folded into one frozen `RunRecord`
+//! (the record types live in `record.rs`).
 
-use serde::{Deserialize, Serialize};
-
-use crate::altitude::{simulated_series, PerpLookup};
-use crate::campus_map::CampusMap;
-use crate::immersive::ImmersiveSession;
+use crate::motion::altitude::{simulated_series, PerpLookup};
+use crate::route::campus_map::CampusMap;
+use crate::run::immersive::ImmersiveSession;
 use crate::moddata::SchoolMod;
 use crate::models::{PointRun, SimCheckpoint};
-use crate::pacing::{
+use crate::motion::pacing::{
     anchor_stations_of, slow_stations_of, SpeedScheduler, CHECKPOINT_ZONE_M, DT_SEC,
 };
 use crate::params::SimParams;
-use crate::receiver::{blend_row_shape, degree_hop_meters, radius_m, satellites_for, ReceiverCols, ShapeTarget};
-use crate::stroll::build_stroll_path;
-
-/// One finished simulated record: the deliverable the client consumes.
-///
-/// `Deserialize` rides along so a caller can hand a serialized record back into the library
-/// (`ffi::sim_preview_json` reads the record it just generated to judge it against the rules).
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct RunRecord {
-    pub seed: u64,
-    pub total_m: f64,
-    pub total_sec: f64,
-    /// One entry per 5 s interval: (t, lng, lat, alt, steps).
-    pub fixes: Vec<Fix>,
-    /// m/s per plan step.
-    pub pace_series: Vec<f64>,
-    /// Spm per plan step.
-    pub cadence_series: Vec<f64>,
-    /// Pool remainder per plan step.
-    pub stamina_series: Vec<f64>,
-    /// The checkpoint long/lat in tag order.
-    pub points_ll: Vec<(f64, f64)>,
-    pub day_goal_m: f64,
-    /// The caller's sex side, when the caller knows it; the record-shape door
-    /// (`record::sim_record_json`) never judges by sex, so a raw document without the field
-    /// deserialises with the default instead of refusing the whole record.
-    #[serde(default)]
-    pub sex: usize,
-    /// The track-cruise leg's state: "" (no extension), "over" (target
-    /// reached before the track), "transit", "track", "no_track".
-    pub limit_state: String,
-    /// Distance run on the track during the cruise leg (0.0 if none).
-    pub track_m: f64,
-}
-
-/// One reported fix (every 5 s, the official location interval).
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct Fix {
-    pub t: f64,
-    pub lng: f64,
-    pub lat: f64,
-    pub alt: Option<f64>,
-    pub steps: i64,
-    /// The receiver's columns, written by [`receiver::blend_row_shape`] on
-    /// every record: accuracy, per-hop speed, satellites, row type, GPS
-    /// status, location type, screen state, latched step distance. `None`
-    /// only in pre-shape intermediate states.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub receiver: Option<ReceiverCols>,
-}
-
-impl RunRecord {
-    /// The record's effective pace: the number the server reads back.
-    pub fn pace_min_per_km(&self) -> f64 {
-        let minutes = self.total_sec / 60.0;
-        let km = self.total_m / 1000.0;
-        if km > 0.0 {
-            minutes / km
-        } else {
-            f64::INFINITY
-        }
-    }
-}
+use crate::run::device::{blend_row_shape, degree_hop_meters, radius_m, satellites_for, ReceiverCols, ShapeTarget};
+use crate::route::stroll::build_stroll_path;
+use crate::run::record::{Fix, RunRecord};
 
 /// The pipeline fix as a shape-pass target: coordinates live at the top
 /// level, the receiver columns in the `receiver` option. `None` is a
@@ -285,7 +224,7 @@ fn assemble(
     };
     let plan = if total_m > 0.0 {
         let st = anchor_stations_of(&walked, &anchors);
-        let slow = slow_stations_of(&walked, &forced_slow, crate::pacing::SLOW_SPOT_RADIUS_M);
+        let slow = slow_stations_of(&walked, &forced_slow, crate::motion::pacing::SLOW_SPOT_RADIUS_M);
         let finish_at = random_finish_station(total_m, return_station, stroll_seed);
         // The mod's own pace multiplier, read straight off the map; the box
         // borrows `cmap` for the scheduler's life (it dies before `cmap`).
@@ -370,7 +309,7 @@ fn apply_receiver_shape(fixes: &mut [Fix], schedule_seed: u64) {
     // Pre-shape accuracy/satellites for the moving fixes: accepted rows
     // keep what they were given (the shape pass only overwrites the rows it
     // rejects), so draw the moving-fix bands here.
-    let mut rng = crate::stroll::StrollRng::new(schedule_seed ^ 0x3D77);
+    let mut rng = crate::route::stroll::StrollRng::new(schedule_seed ^ 0x3D77);
     for fix in fixes.iter_mut().skip(1) {
         let recv = fix.receiver.as_mut().expect("just filled");
         recv.acc = radius_m(&mut rng);
@@ -397,7 +336,7 @@ fn random_finish_station(total_m: f64, return_station: f64, seed: u64) -> f64 {
     if tail <= 30.0 {
         return f64::INFINITY;
     }
-    let mut rng = crate::stroll::StrollRng::new(seed ^ 0x91C7);
+    let mut rng = crate::route::stroll::StrollRng::new(seed ^ 0x91C7);
     return_station + tail * rng.uniform(0.25, 0.9)
 }
 
@@ -430,7 +369,7 @@ fn return_walk_start(run: &PointRun, anim_total: f64) -> f64 {
 
 /// Fold the plan into 5 s fixes (lng/lat/altitude/steps).
 fn fold_fixes(
-    plan: &crate::pacing::SpeedPlan,
+    plan: &crate::motion::pacing::SpeedPlan,
     walked: &[(f64, f64)],
     alt_series: &[(f64, f64)],
     cmap: &CampusMap,

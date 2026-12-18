@@ -1,6 +1,8 @@
 //! The road network: GeoJSON features -> routable undirected graph.
 //!
-//! Matches Python `routing/campus_map.py`. `CampusMap::from_features`
+//! Matches Python `routing/campus_map.py` (the name is the Python module's,
+//! kept so the two stay greppable against each other; what lives here is the
+//! routing model of the campus, not a drawing). `CampusMap::from_features`
 //! builds from an in-memory feature list (a school mod's roads, GCJ-02
 //! lng/lat); rings carry optional one-way directions, areas get interior
 //! visibility chords, and `crossing: "slow"` points are kept as marks.
@@ -11,12 +13,12 @@ use std::collections::{HashMap, HashSet};
 
 use serde_json::Value;
 
-use crate::dijkstra::dijkstra;
+use crate::route::dijkstra::dijkstra;
 use crate::geo::paths::{append_path, lerp, polyline_distance, polyline_midpoint, truncate_path};
 use crate::geo::polygons::{point_in_polygon, ring_distance, segment_inside};
 use crate::geo::projection::LocalProjection;
 use crate::models::{Area, CapExtension, Edge, Projection, RouteResult};
-use crate::stroll::{TrackLaneSpec, TRACK_LANE_COUNT, TRACK_LANE_WIDTH_M};
+use crate::route::stroll::{TrackLaneSpec, TRACK_LANE_COUNT, TRACK_LANE_WIDTH_M};
 
 /// The band half-width (m) a `speed_factor` LineString or ring measures its
 /// reach with: a point within this of the geometry carries its factor. The

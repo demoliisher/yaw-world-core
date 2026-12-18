@@ -10,8 +10,8 @@ use std::collections::HashMap;
 
 use serde_json::Value;
 
-use crate::campus_map::CampusMap;
-use crate::stroll::{PERIOD_SEC, ROAD_WIDTH_M};
+use crate::route::campus_map::CampusMap;
+use crate::route::stroll::{PERIOD_SEC, ROAD_WIDTH_M};
 
 /// Node id -> altitude, for nodes whose source coordinate carried one.
 pub fn vertex_altitudes(cmap: &CampusMap) -> HashMap<usize, f64> {

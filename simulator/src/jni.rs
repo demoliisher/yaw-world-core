@@ -61,7 +61,7 @@ pub extern "C" fn Java_gh_shizkmoon_yawworld_data_api_NativeSimulator_simRecord(
         .get_string(&request)
         .map(String::from)
         .unwrap_or_default();
-    jstr(&mut env, &crate::record::sim_record_json(&input))
+    jstr(&mut env, &crate::run::record::sim_record_json(&input))
 }
 
 /// Version string: `<package version>+<12 hex of the library source hash>`.

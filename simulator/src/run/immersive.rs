@@ -3,10 +3,14 @@
 //! Matches Python `routing/immersive.py`. The whole five-checkpoint run
 //! (and the optional daily-cap extension) is planned when the start point
 //! is chosen; playback only reveals it one checkpoint at a time.
+//!
+//! The name is the official client's own term for this run mode (the
+//! immersive, checkpoint-driven scoring run), carried over from the Python
+//! port so the two stay greppable against each other.
 
 use std::collections::HashSet;
 
-use crate::campus_map::CampusMap;
+use crate::route::campus_map::CampusMap;
 use crate::geo::paths::append_path;
 use crate::models::{CapExtension, PointRun, RouteResult};
 
@@ -188,7 +192,7 @@ impl<'a> ImmersiveSession<'a> {
             || !crate::geo::polygons::point_in_polygon(x, y, &self.fence_xy)
         {
             let near = self.cmap.nearest_projection(x, y).ok()?;
-            if near.dist > crate::pacing::CHECKPOINT_ZONE_M {
+            if near.dist > crate::motion::pacing::CHECKPOINT_ZONE_M {
                 return None;
             }
         }

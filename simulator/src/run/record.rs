@@ -18,7 +18,71 @@
 //! sim path always runs them with `timeInterval = 0` (the rule snapshot rides the upload
 //! context, not the samples), which keeps every number at 0.
 
+use serde::{Deserialize, Serialize};
 use serde_json::json;
+
+use crate::run::device::ReceiverCols;
+
+/// One finished simulated record: the deliverable the client consumes.
+///
+/// `Deserialize` rides along so a caller can hand a serialized record back into the library
+/// (`ffi::sim_preview_json` reads the record it just generated to judge it against the rules).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RunRecord {
+    pub seed: u64,
+    pub total_m: f64,
+    pub total_sec: f64,
+    /// One entry per 5 s interval: (t, lng, lat, alt, steps).
+    pub fixes: Vec<Fix>,
+    /// m/s per plan step.
+    pub pace_series: Vec<f64>,
+    /// Spm per plan step.
+    pub cadence_series: Vec<f64>,
+    /// Pool remainder per plan step.
+    pub stamina_series: Vec<f64>,
+    /// The checkpoint long/lat in tag order.
+    pub points_ll: Vec<(f64, f64)>,
+    pub day_goal_m: f64,
+    /// The caller's sex side, when the caller knows it; the record-shape door
+    /// (`record::sim_record_json`) never judges by sex, so a raw document without the field
+    /// deserialises with the default instead of refusing the whole record.
+    #[serde(default)]
+    pub sex: usize,
+    /// The track-cruise leg's state: "" (no extension), "over" (target
+    /// reached before the track), "transit", "track", "no_track".
+    pub limit_state: String,
+    /// Distance run on the track during the cruise leg (0.0 if none).
+    pub track_m: f64,
+}
+
+/// One reported fix (every 5 s, the official location interval).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Fix {
+    pub t: f64,
+    pub lng: f64,
+    pub lat: f64,
+    pub alt: Option<f64>,
+    pub steps: i64,
+    /// The receiver's columns, written by [`crate::run::device::blend_row_shape`] on
+    /// every record: accuracy, per-hop speed, satellites, row type, GPS
+    /// status, location type, screen state, latched step distance. `None`
+    /// only in pre-shape intermediate states.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub receiver: Option<ReceiverCols>,
+}
+
+impl RunRecord {
+    /// The record's effective pace: the number the server reads back.
+    pub fn pace_min_per_km(&self) -> f64 {
+        let minutes = self.total_sec / 60.0;
+        let km = self.total_m / 1000.0;
+        if km > 0.0 {
+            minutes / km
+        } else {
+            f64::INFINITY
+        }
+    }
+}
 
 /// `entity/RunRuleModel.timeInterval`'s floor: below it the official client runs no segmentation
 /// plugin at all, so the counter never moves (`RunRuleModel.java:9`, `OooO0O0.java:25`).
@@ -83,7 +147,7 @@ fn queue_num_at(points: &[(i64, i64, i32)], wall_millis: i64, interval_seconds: 
 }
 
 /// The record-shaped document a `simRecord` call answers with.
-fn record_json(record: &crate::pipeline::RunRecord, start_epoch_millis: i64, interval_seconds: i32) -> serde_json::Value {
+fn record_json(record: &RunRecord, start_epoch_millis: i64, interval_seconds: i32) -> serde_json::Value {
     let stamps: Vec<i64> = record.fixes.iter().map(|fix| start_epoch_millis + fix.t.round() as i64 * 1000).collect();
 
     // Per-fix facts the Kotlin original copied verbatim off the receiver columns; `null` is the
@@ -253,7 +317,7 @@ pub fn sim_record_json(input: &str) -> String {
     if let Some(error) = raw.get("error").and_then(serde_json::Value::as_str) {
         return err(error);
     }
-    let record: crate::pipeline::RunRecord = match serde_json::from_value(raw) {
+    let record: RunRecord = match serde_json::from_value(raw) {
         Ok(record) => record,
         Err(error) => return err(&format!("raw is not a RunRecord: {error}")),
     };

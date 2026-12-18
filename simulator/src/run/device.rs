@@ -9,8 +9,8 @@
 //! Both the geometry and these columns end up in the same `Fix`; keeping the blend here means the
 //! distributions live in one place instead of being re-derived by every caller.
 
-use crate::pacing::DT_SEC;
-use crate::stroll::StrollRng;
+use crate::motion::pacing::DT_SEC;
+use crate::route::stroll::StrollRng;
 
 /// `radius` of a moving fix, metres. The real distribution is not a band:
 /// 70 % of the 12,480 rows are the AMap floor 3.79, the rest sit in

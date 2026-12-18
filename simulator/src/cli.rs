@@ -6,7 +6,7 @@ use std::io::Write;
 
 use simulator::moddata::SchoolMod;
 use simulator::params::SimParams;
-use simulator::pipeline::{simulate, simulate_with_points};
+use simulator::run::pipeline::{simulate, simulate_with_points};
 use simulator::{DEFAULT_CHECKPOINT_RADIUS_M, SimCheckpoint};
 
 fn main() {

@@ -88,17 +88,21 @@ the same seed is not bit-identical across the two; cross-checking compares stati
 | --- | --- | --- |
 | `geo/` | `geo/` | Projection, polygon tests, polyline tools |
 | `routing/models.py` | `models.rs` | Edge / Area / RouteResult / PointRun |
-| `routing/dijkstra.py` | `dijkstra.rs` | Shortest paths (one-way constraints) |
-| `routing/campus_map.py` | `campus_map.rs` | Graph building, routing, checkpoints, laps, speed-factor zones (`plan_point_run` not ported: retired mode) |
-| `routing/stroll.py` | `stroll.rs` | Right-lane strolling, corner arcs, track lane assignment |
-| `routing/pacing.py` | `pacing.rs` | Speed scheduling, stamina, speed ramps, cadence |
-| `routing/altitude.py` | `altitude.rs` | Elevation profile + device jitter + road camber |
-| `routing/immersive.py` | `immersive.rs` | The point-by-point reveal state machine of a scoring run (`start` scatters bench checkpoints / `start_from_points` injects the server's) |
-| `pipeline.py` | `pipeline.rs` | The `simulate` facade + `RunRecord` |
+| `routing/dijkstra.py` | `route/dijkstra.rs` | Shortest paths (one-way constraints) |
+| `routing/campus_map.py` | `route/campus_map.rs` | Graph building, routing, checkpoints, laps, speed-factor zones (`plan_point_run` not ported: retired mode) |
+| `routing/stroll.py` | `route/stroll.rs` | Right-lane strolling, corner arcs, track lane assignment |
+| `routing/pacing.py` | `motion/pacing.rs` | Speed scheduling, stamina, speed ramps, cadence |
+| `routing/altitude.py` | `motion/altitude.rs` | Elevation profile + device jitter + road camber |
+| `routing/immersive.py` | `run/immersive.rs` | The point-by-point reveal state machine of a scoring run (`start` scatters bench checkpoints / `start_from_points` injects the server's) |
+| `pipeline.py` | `run/pipeline.rs` | The `simulate` facade (`RunRecord` and `Fix` live in `run/record.rs`) |
 | `mod.py` / `params.py` | `moddata.rs` / `params.rs` | The mod contract, the parameter default table |
 
+The Rust side additionally has `run/device.rs` (no Python counterpart): the per-fix facts a real
+device writes beside the coordinates — accuracy, satellites, location type, screen state, the
+latched step distance — and the pass that shapes a fraction of the rows the captured device did.
+
 Every behavioral constant of the model (speeds, stamina, ramp bands, slow points, track lanes, …)
-lives in the constant blocks of `pacing.rs` / `stroll.rs`, from the same source as the retired
+lives in the constant blocks of `motion/pacing.rs` / `route/stroll.rs`, from the same source as the retired
 campus-nav-alg repository's `docs/model-constants.md` (the delivery checklist); that document was
 retired with the repository, and the constants' provenance sits in the workspace-root TODO's bench
 section (local planning notes, not published).

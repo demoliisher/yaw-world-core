@@ -91,7 +91,7 @@ pub const CHECKPOINT_LOITER_MAX_SEC: f64 = 30.0;
 // The brake window around each spot is the road's half width; inside a
 // spot the target drops to a walk — the acceleration limits do the braking
 // and the recovery, so the slowdown is exactly as gentle as the legs.
-pub const SLOW_SPOT_RADIUS_M: f64 = crate::stroll::ROAD_WIDTH_M / 2.0;
+pub const SLOW_SPOT_RADIUS_M: f64 = crate::route::stroll::ROAD_WIDTH_M / 2.0;
 pub const CORNER_SLOW_DEG: f64 = 30.0; // a turn this sharp brakes for it
 
 pub const DT_SEC: f64 = 5.0; // one plan step = one location interval
@@ -557,7 +557,7 @@ pub fn slow_stations_of(
     forced_xy: &[(f64, f64)],
     lookback_m: f64,
 ) -> Vec<f64> {
-    let center = crate::stroll::Centerline::new(path_xy.to_vec());
+    let center = crate::route::stroll::Centerline::new(path_xy.to_vec());
     let mut stations: Vec<f64> = forced_xy
         .iter()
         .map(|xy| round3(center.nearest_s(*xy)))
@@ -582,7 +582,7 @@ pub fn slow_stations_of(
 
 /// Stations along the walk of the anchor points (checkpoints + start).
 pub fn anchor_stations_of(path_xy: &[(f64, f64)], anchors_xy: &[(f64, f64)]) -> Vec<f64> {
-    let center = crate::stroll::Centerline::new(path_xy.to_vec());
+    let center = crate::route::stroll::Centerline::new(path_xy.to_vec());
     let mut stations: Vec<f64> = anchors_xy
         .iter()
         .map(|a| round3(center.nearest_s(*a)))
@@ -596,5 +596,5 @@ fn round3(v: f64) -> f64 {
     (v * 1000.0).round() / 1000.0
 }
 
-use crate::stroll::TANGENT_WINDOW_M;
+use crate::route::stroll::TANGENT_WINDOW_M;
 

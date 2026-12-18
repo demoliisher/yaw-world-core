@@ -4,7 +4,7 @@
 use simulator::ffi::sim_run_json;
 use simulator::moddata::SchoolMod;
 use simulator::params::SimParams;
-use simulator::pipeline::{simulate, simulate_with_points};
+use simulator::run::pipeline::{simulate, simulate_with_points};
 use simulator::SimCheckpoint;
 
 const MOD_PATH: &str =
@@ -359,7 +359,7 @@ fn target_outside_rules_bounds_fails_fast() {
 #[test]
 fn the_mod_lays_out_its_track_lanes() {
     let Some(m) = load_mod() else { return };
-    let cmap = simulator::campus_map::CampusMap::from_features(m.roads_features.clone())
+    let cmap = simulator::route::campus_map::CampusMap::from_features(m.roads_features.clone())
         .expect("the fixture mod parses");
     let (_, _, lanes) = cmap
         .track_lane_guide()
@@ -380,10 +380,10 @@ fn lane_metadata_is_optional_but_range_checked() {
             [113.41, 22.47], [113.42, 22.47], [113.42, 22.475], [113.41, 22.475], [113.41, 22.47]
         ]]}
     });
-    let no_attr = simulator::campus_map::CampusMap::from_features(vec![track(json!(null))])
+    let no_attr = simulator::route::campus_map::CampusMap::from_features(vec![track(json!(null))])
         .expect("no lane_num is fine");
     assert!(no_attr.track_lane_guide().is_none(), "mark-less fallback needs access nodes");
-    let bad = simulator::campus_map::CampusMap::from_features(vec![track(json!(0))])
+    let bad = simulator::route::campus_map::CampusMap::from_features(vec![track(json!(0))])
         .unwrap_err();
     assert!(bad.contains("lane_num"), "{bad}");
 }
