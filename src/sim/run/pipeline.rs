@@ -1,4 +1,4 @@
-//! The simulate() facade: one seed reproduces one whole record.
+//! The simulate_with_points() facade: one seed reproduces one whole record.
 //!
 //! Matches Python `pipeline.py`: road graph from the mod, stroll wander,
 //! speed schedule, cadence, altitude, folded into one frozen `RunRecord`
@@ -91,49 +91,14 @@ fn guard_start(mod_: &SchoolMod, cmap: &CampusMap, x: f64, y: f64) -> Result<(),
     Ok(())
 }
 
-/// Simulate one full scoring run from `start_ll` (GCJ-02 lng/lat).
-///
-/// Bench-only: the five checkpoints are drawn by the session RNG. The record
-/// carries checkpoints the server never issued, so it must not be uploaded;
-/// the upload-facing path is [`simulate_with_points`].
-///
-/// One seed determines the whole record: checkpoint picks, stroll wander
-/// and every random draw derive from it. Raises when the start is outside
-/// the fence and too far from the network, or unplannable.
-pub fn simulate(
-    mod_: &SchoolMod,
-    params: &SimParams,
-    start_ll: (f64, f64),
-    seed: u64,
-    sex: usize,
-    target_m: f64,
-) -> Result<RunRecord, String> {
-    params.validate()?;
-    let cmap = mod_to_map(mod_)?;
-    let (x, y) = cmap.proj.xy(start_ll.0, start_ll.1);
-    guard_start(mod_, &cmap, x, y)?;
-    let (bounds, target) = resolve_target(mod_, sex, target_m)?;
-    let mut session = ImmersiveSession::new(&cmap, 60.0, bounds, target, seed);
-    session.set_fence_ll(&mod_.fence_ll);
-    session.start((x, y)).ok_or("start does not yield a plannable scoring run")?;
-    // start() reveals one checkpoint; the record consumes the complete plan.
-    let run = session
-        .full_snapshot()
-        .cloned()
-        .ok_or("planned run has no full snapshot")?;
-    assemble(&cmap, mod_, params, &run, seed, seed ^ 0x51C4, sex)
-}
-
-/// Simulate one full scoring run through caller-supplied checkpoints — the
-/// upload-facing path.
+/// Simulate one full scoring run through caller-supplied checkpoints.
 ///
 /// The points are the server's checkpoint answer, parsed by the client into
 /// [`SimCheckpoint`]s (GCJ-02, exactly one `is_fixed`). `target_m` is the
 /// user's mileage pick from the slider: when the checkpoint round alone
 /// reaches it the run ends there, otherwise the runner cruises the track
 /// until the target and walks home (so the final mileage slightly exceeds
-/// the pick). Everything else — start guard, seed semantics, output shape —
-/// matches [`simulate`]. Raises when a point is off the network beyond its
+/// the pick). Raises when a point is off the network beyond its
 /// check-in radius, the fixed point is missing or duplicated, fewer than
 /// two points are supplied, or the target sits outside the rules' bounds.
 pub fn simulate_with_points(
@@ -162,7 +127,7 @@ pub fn simulate_with_points(
     let (x, y) = cmap.proj.xy(start_ll.0, start_ll.1);
     guard_start(mod_, &cmap, x, y)?;
     let (bounds, target) = resolve_target(mod_, sex, target_m)?;
-    let mut session = ImmersiveSession::new(&cmap, 60.0, bounds, target, seed);
+    let mut session = ImmersiveSession::new(&cmap, bounds, target);
     session.set_fence_ll(&mod_.fence_ll);
     session
         .start_from_points((x, y), points)

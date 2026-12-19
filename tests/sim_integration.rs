@@ -1,10 +1,10 @@
-//! Integration: the real school mod through the whole simulate() pipeline and through the
-//! JSON door the Android client calls.
+//! Integration: the real school mod through the whole simulate_with_points() pipeline and through
+//! the JSON door the Android client calls.
 
 use core::sim::ffi::sim_run_json;
 use core::sim::moddata::SchoolMod;
 use core::sim::params::SimParams;
-use core::sim::run::pipeline::{simulate, simulate_with_points};
+use core::sim::run::pipeline::simulate_with_points;
 use core::sim::SimCheckpoint;
 
 const MOD_PATH: &str =
@@ -152,8 +152,9 @@ fn json_door_hands_params_to_the_model() {
 #[test]
 fn simulate_produces_a_qualifying_record() {
     let Some(m) = load_mod() else { return };
-    let rec = simulate(&m, &SimParams::default(), START_LL, 42, 1, 0.0)
-        .expect("simulate should plan");
+    let points = checkpoints_with_fixed_at(4);
+    let rec = simulate_with_points(&m, &SimParams::default(), START_LL, &points, 42, 1, 0.0)
+        .expect("injected points should plan");
     assert_eq!(rec.sex, 1);
     assert_eq!(rec.day_goal_m, 8000.0);
     assert!(rec.total_m > 1500.0, "above minDistance: {}", rec.total_m);
@@ -176,30 +177,19 @@ fn simulate_produces_a_qualifying_record() {
 }
 
 #[test]
-fn same_seed_reproduces_the_same_record() {
-    let Some(m) = load_mod() else { return };
-    let a = simulate(&m, &SimParams::default(), START_LL, 7, 1, 0.0).unwrap();
-    let b = simulate(&m, &SimParams::default(), START_LL, 7, 1, 0.0).unwrap();
-    assert!((a.total_m - b.total_m).abs() < 1e-6);
-    assert!((a.total_sec - b.total_sec).abs() < 1e-6);
-    let a_lng: Vec<f64> = a.fixes.iter().map(|f| f.lng).collect();
-    let b_lng: Vec<f64> = b.fixes.iter().map(|f| f.lng).collect();
-    assert_eq!(a_lng, b_lng);
-    assert_eq!(a.cadence_series, b.cadence_series);
-}
-
-#[test]
 fn different_seeds_diverge() {
     let Some(m) = load_mod() else { return };
-    let a = simulate(&m, &SimParams::default(), START_LL, 1, 1, 0.0).unwrap();
-    let b = simulate(&m, &SimParams::default(), START_LL, 2, 1, 0.0).unwrap();
+    let points = checkpoints_with_fixed_at(4);
+    let a = simulate_with_points(&m, &SimParams::default(), START_LL, &points, 1, 1, 0.0).unwrap();
+    let b = simulate_with_points(&m, &SimParams::default(), START_LL, &points, 2, 1, 0.0).unwrap();
     assert!((a.total_m - b.total_m).abs() > 1e-3);
 }
 
 #[test]
 fn female_rules_change_the_cap() {
     let Some(m) = load_mod() else { return };
-    let rec = simulate(&m, &SimParams::default(), START_LL, 3, 0, 0.0).unwrap();
+    let points = checkpoints_with_fixed_at(4);
+    let rec = simulate_with_points(&m, &SimParams::default(), START_LL, &points, 3, 0, 0.0).unwrap();
     assert_eq!(rec.sex, 0);
     assert_eq!(rec.day_goal_m, 5000.0);
 }
@@ -209,7 +199,8 @@ fn unplannable_starts_fail_fast() {
     let Some(m) = load_mod() else { return };
     // Far away: the start guard rejects before any planning. (0,0) sits
     // outside the fence, so the road-distance cap applies.
-    let err = simulate(&m, &SimParams::default(), (0.0, 0.0), 1, 1, 0.0)
+    let points = checkpoints_with_fixed_at(4);
+    let err = simulate_with_points(&m, &SimParams::default(), (0.0, 0.0), &points, 1, 1, 0.0)
         .unwrap_err();
     assert!(err.contains("from the nearest road"), "{err}");
 }
@@ -307,6 +298,7 @@ fn injected_points_same_seed_reproduces() {
     let a_lng: Vec<f64> = a.fixes.iter().map(|f| f.lng).collect();
     let b_lng: Vec<f64> = b.fixes.iter().map(|f| f.lng).collect();
     assert_eq!(a_lng, b_lng);
+    assert_eq!(a.cadence_series, b.cadence_series);
 }
 
 #[test]

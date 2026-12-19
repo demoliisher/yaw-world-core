@@ -12,9 +12,6 @@
 //! first: `point_of` is the one place the axis order is swapped, and a test feeds a known vertex
 //! through the parse because a swap in the wrong place draws the campus in another hemisphere
 //! without failing anything.
-//!
-//! `random_exclude` features are kept, flagged: they exist in the graph but the server's checkpoint
-//! generator never picks them, so the map draws them differently instead of merging them in.
 
 use serde::Serialize;
 use serde_json::{Map, Value};
@@ -59,8 +56,6 @@ pub struct Way {
     pub name: String,
     #[serde(serialize_with = "points")]
     pub points: Vec<GeoPoint>,
-    /// `random_exclude`: in the graph, never chosen by the server's checkpoint generator.
-    pub excluded: bool,
 }
 
 /// A `traverse: "area"` polygon, closed and GCJ-02.
@@ -105,7 +100,6 @@ pub fn parse(text: &str, digest: &str, label: &str, source_url: &str) -> Option<
                 desc
             }
         };
-        let excluded = properties.get("random_exclude").is_some_and(gson_boolean);
         let traverse = prop(&properties, "traverse");
 
         match geometry.get("type").and_then(Value::as_str) {
@@ -113,11 +107,7 @@ pub fn parse(text: &str, digest: &str, label: &str, source_url: &str) -> Option<
                 let Some(points) = line(geometry.get("coordinates")) else {
                     continue;
                 };
-                roads.push(Way {
-                    name,
-                    points,
-                    excluded,
-                });
+                roads.push(Way { name, points });
             }
             Some("Polygon") => {
                 if traverse == "fence" {
@@ -140,7 +130,6 @@ pub fn parse(text: &str, digest: &str, label: &str, source_url: &str) -> Option<
                     rings.push(Way {
                         name,
                         points: outer,
-                        excluded,
                     });
                 }
             }
@@ -221,16 +210,6 @@ fn number(value: &Value) -> Option<f64> {
     }
 }
 
-/// Gson's `JsonPrimitive.asBoolean`: a real boolean, or the string `"true"` in any case.
-/// `"1"` and the number `1` are **false**, because `Boolean.parseBoolean("1")` is false.
-fn gson_boolean(value: &Value) -> bool {
-    match value {
-        Value::Bool(flag) => *flag,
-        Value::String(text) => text.eq_ignore_ascii_case("true"),
-        _ => false,
-    }
-}
-
 /// A JSON object as a map, or `None` when the value is absent or not an object.
 fn object(value: Option<&Value>) -> Option<&Map<String, Value>> {
     value?.as_object()
@@ -268,11 +247,11 @@ mod tests {
     use super::RoadNetwork;
     use crate::data::Frame;
 
-    /// A synthetic campus: two roads (one excluded), a ring road and a plaza, in `[lon, lat]` order.
+    /// A synthetic campus: two roads, a ring road and a plaza, in `[lon, lat]` order.
     const DOCUMENT: &str = r#"{"type":"FeatureCollection","features":[
       {"type":"Feature","properties":{"desc":"Main Road"},
        "geometry":{"type":"LineString","coordinates":[[113.41233331,22.47679758],[113.4130,22.4770]]}},
-      {"type":"Feature","properties":{"desc":"Campus Road - Gate","random_exclude":true},
+      {"type":"Feature","properties":{"desc":"Campus Road"},
        "geometry":{"type":"LineString","coordinates":[[113.4140,22.4780],[113.4150,22.4790]]}},
       {"type":"Feature","properties":{"desc":"Running Track","traverse":"ring"},
        "geometry":{"type":"Polygon","coordinates":[[[113.4100,22.4750],[113.4110,22.4750],[113.4110,22.4760],[113.4100,22.4750]]]}},
@@ -300,6 +279,7 @@ mod tests {
         assert_eq!(roads.label, "Demo");
         assert_eq!(roads.source_url, "https://example.invalid/map.geojson");
         assert_eq!(roads.roads[0].name, "Main Road");
+        assert_eq!(roads.roads[1].name, "Campus Road");
         assert_eq!(roads.rings[0].name, "Running Track");
         assert_eq!(roads.areas[0].name, "Plaza");
         assert!(roads.roads.iter().all(|road| road.points.len() >= 2));
@@ -326,13 +306,24 @@ mod tests {
         }
     }
 
+    /// Mods published before 2026-12-19 mark their gate-side roads `random_exclude`, for the
+    /// checkpoint generator the client no longer has. The mark is ignored: the road is a road.
     #[test]
-    fn gate_roads_are_marked_instead_of_merged_into_the_network() {
-        let roads = parsed();
-        let gates: Vec<&super::Way> = roads.roads.iter().filter(|road| road.excluded).collect();
-        assert_eq!(gates.len(), 1);
-        assert_eq!(gates[0].name, "Campus Road - Gate");
-        assert_eq!(roads.roads.iter().filter(|road| !road.excluded).count(), 1);
+    fn a_legacy_random_exclude_mark_is_ignored() {
+        let network = super::parse(
+            r#"{"type":"FeatureCollection","features":[
+              {"type":"Feature","properties":{"desc":"West Gate Road","random_exclude":true},
+               "geometry":{"type":"LineString","coordinates":[[113.41,22.47],[113.42,22.47]]}},
+              {"type":"Feature","properties":{"desc":"Main Road"},
+               "geometry":{"type":"LineString","coordinates":[[113.41,22.47],[113.42,22.48]]}}
+            ]}"#,
+            "d",
+            "l",
+            "",
+        )
+        .expect("both roads survive");
+        assert_eq!(network.roads.len(), 2);
+        assert_eq!(network.roads[0].name, "West Gate Road");
     }
 
     #[test]

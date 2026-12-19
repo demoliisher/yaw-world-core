@@ -1,6 +1,6 @@
 //! Immersive simulation: the scoring-run state machine.
 //!
-//! Matches Python `routing/immersive.py`. The whole five-checkpoint run
+//! Matches Python `routing/immersive.py`. The whole checkpoint round
 //! (and the optional daily-cap extension) is planned when the start point
 //! is chosen; playback only reveals it one checkpoint at a time.
 //!
@@ -14,25 +14,6 @@ use crate::sim::route::campus_map::CampusMap;
 use crate::sim::geo::paths::append_path;
 use crate::sim::models::{CapExtension, PointRun, RouteResult};
 
-/// A seeded xorshift64* for checkpoint picks (f64 uniforms only).
-pub struct SessionRng(u64);
-
-impl SessionRng {
-    pub fn new(seed: u64) -> Self {
-        Self(seed.wrapping_add(0x9E3779B97F4A7C15))
-    }
-
-    pub fn random(&mut self) -> f64 {
-        let mut x = self.0;
-        x ^= x >> 12;
-        x ^= x << 25;
-        x ^= x >> 27;
-        self.0 = x;
-        let v = x.wrapping_mul(0x2545F4914F6CDD1D);
-        (v >> 11) as f64 / (1u64 << 53) as f64
-    }
-}
-
 /// The immersive scoring run: planned whole at the start, revealed in parts.
 pub struct ImmersiveSession<'a> {
     cmap: &'a CampusMap,
@@ -40,13 +21,11 @@ pub struct ImmersiveSession<'a> {
     /// caller has none. A start inside it skips the road-distance cap.
     fence_xy: Vec<(f64, f64)>,
     n: usize,
-    min_sep_m: f64,
     /// (rule minimum, rule maximum) of a run's mileage, in metres. The
     /// slider target is validated against these by the caller.
     pub target_bounds: (f64, f64),
     /// The user's mileage target; `<= 0` disables the track cruising leg.
     pub target_m: f64,
-    rng: SessionRng,
 
     run: Option<PointRun>,
     start_xy: Option<(f64, f64)>,
@@ -64,21 +43,13 @@ pub struct ImmersiveSession<'a> {
 }
 
 impl<'a> ImmersiveSession<'a> {
-    pub fn new(
-        cmap: &'a CampusMap,
-        min_sep_m: f64,
-        target_bounds: (f64, f64),
-        target_m: f64,
-        seed: u64,
-    ) -> Self {
+    pub fn new(cmap: &'a CampusMap, target_bounds: (f64, f64), target_m: f64) -> Self {
         Self {
             cmap,
             fence_xy: Vec::new(),
-            n: 5,
-            min_sep_m,
+            n: 0,
             target_bounds,
             target_m,
-            rng: SessionRng::new(seed),
             run: None,
             start_xy: None,
             start_ll: None,
@@ -110,51 +81,10 @@ impl<'a> ImmersiveSession<'a> {
             .collect();
     }
 
-    /// Use a map point as the start and plan the complete run.
-    ///
-    /// Bench-only: the five checkpoints are drawn by this session's RNG on
-    /// the mod's road network. A record planned here carries checkpoints the
-    /// server never issued — it can look right but must not be uploaded.
-    /// The upload-facing path is [`Self::start_from_points`].
-    pub fn start(&mut self, start_xy: (f64, f64)) -> Option<&PointRun> {
-        if self.run.is_some() {
-            return self.run.as_ref();
-        }
-        let cp_ll = self.new_point(&[start_xy])?;
-        let cp_xy = self.cmap.proj.xy(cp_ll.0, cp_ll.1);
-        let leg = self.cmap.shortest_route(start_xy, cp_xy, 0.0)?;
-
-        self.start_xy = Some(start_xy);
-        self.start_ll = Some(self.cmap.proj.lonlat(start_xy.0, start_xy.1));
-        self.points_ll = vec![cp_ll];
-        self.points_xy = vec![cp_xy];
-        self.leg_m = vec![leg.total_m];
-        self.leg_areas = vec![leg.areas_used.clone()];
-        self.legs = vec![leg];
-        snap_last(&mut self.legs, start_xy, cp_xy);
-
-        while self.legs.len() < self.n {
-            let source = self.points_xy[self.points_xy.len() - 1];
-            let mut exclude = self.points_xy.clone();
-            exclude.push(start_xy);
-            let cp_ll = self.new_point(&exclude)?;
-            let cp_xy = self.cmap.proj.xy(cp_ll.0, cp_ll.1);
-            let leg = self.cmap.shortest_route(source, cp_xy, 0.0)?;
-            self.points_ll.push(cp_ll);
-            self.points_xy.push(cp_xy);
-            self.leg_m.push(leg.total_m);
-            self.leg_areas.push(leg.areas_used.clone());
-            self.legs.push(leg);
-            snap_last(&mut self.legs, source, cp_xy);
-        }
-
-        self.seal_plan()
-    }
-
-    /// Plan the complete run through caller-supplied checkpoints — the
-    /// upload-facing path. The points come from the server's checkpoint
-    /// request (parsed by the caller into [`SimCheckpoint`]s); the session
-    /// only routes between them.
+    /// Plan the complete run through caller-supplied checkpoints. The
+    /// points come from the server's checkpoint request (parsed by the
+    /// caller into [`SimCheckpoint`]s); the session only routes between
+    /// them.
     ///
     /// The run visits `start -> points[0] -> … -> points[n-1]` in input
     /// order. Exactly one point must carry `is_fixed`, and it is moved to
@@ -233,7 +163,7 @@ impl<'a> ImmersiveSession<'a> {
         self.seal_plan()
     }
 
-    /// Shared tail of both planning paths: cap, walk home, first reveal.
+    /// The planning tail: cap, walk home, first reveal.
     fn seal_plan(&mut self) -> Option<&PointRun> {
         self.cap = self.plan_cap();
         self.return_leg = self.plan_return();
@@ -298,22 +228,6 @@ impl<'a> ImmersiveSession<'a> {
         self.return_leg = self.plan_return();
         self.run = Some(self.snapshot(None, None, None, None));
         self.run.as_ref()
-    }
-
-    /// Pick a bench point on a road, away from start and the planned points.
-    /// Only [`Self::start`] (the bench path) uses this.
-    fn new_point(&mut self, exclude: &[(f64, f64)]) -> Option<(f64, f64)> {
-        for _ in 0..4000 {
-            let r1 = self.rng.random();
-            let r2 = self.rng.random();
-            // Inline random_road_point's two draws on the session stream.
-            let p = self.cmap.random_road_point_seeded(r1, r2).ok()?;
-            let xy = self.cmap.proj.xy(p.0, p.1);
-            if exclude.iter().all(|&q| dist(xy, q) >= self.min_sep_m) {
-                return Some(p);
-            }
-        }
-        None
     }
 
     /// The track cruising leg, planned when the checkpoint round alone does

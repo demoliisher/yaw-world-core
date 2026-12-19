@@ -38,5 +38,5 @@ pub use params::SimParams;
 pub use route::campus_map::CampusMap;
 pub use run::device::{blend_row_shape, ReceiverCols};
 pub use run::immersive::ImmersiveSession;
-pub use run::pipeline::{simulate, simulate_full, simulate_with_points};
+pub use run::pipeline::{simulate_full, simulate_with_points};
 pub use run::record::RunRecord;

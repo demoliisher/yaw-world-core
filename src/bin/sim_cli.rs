@@ -1,12 +1,12 @@
-//! CLI shell over the yaw-world-running-simulator library: mod + start + seed in, RunRecord
-//! JSON out. The GUI (and any client) drives the simulation through this
+//! CLI shell over the yaw-world-running-simulator library: mod + start + points + seed in,
+//! RunRecord JSON out. The GUI (and any client) drives the simulation through this
 //! binary until it embeds the crate directly.
 
 use std::io::Write;
 
 use core::sim::moddata::SchoolMod;
 use core::sim::params::SimParams;
-use core::sim::run::pipeline::{simulate, simulate_with_points};
+use core::sim::run::pipeline::simulate_with_points;
 use core::sim::{DEFAULT_CHECKPOINT_RADIUS_M, SimCheckpoint};
 
 fn main() {
@@ -76,6 +76,11 @@ fn main() {
         eprintln!("--start lng,lat is required");
         std::process::exit(2);
     });
+    // The checkpoints are always the server's, parsed ahead of the call.
+    let points_path = points_path.unwrap_or_else(|| {
+        eprintln!("--points <path> is required");
+        std::process::exit(2);
+    });
 
     let m = match SchoolMod::from_path(&mod_path) {
         Ok(m) => m,
@@ -84,31 +89,18 @@ fn main() {
             std::process::exit(1);
         }
     };
-    // --points switches to the upload-facing path (server-issued points,
-    // parsed ahead of the call); without it the bench RNG plans the round
-    // and the record must not be uploaded.
-    let record = if let Some(path) = points_path {
-        let points = match load_points(&path) {
-            Ok(p) => p,
-            Err(e) => {
-                eprintln!("points load failed: {e}");
-                std::process::exit(1);
-            }
-        };
-        match simulate_with_points(&m, &SimParams::default(), start, &points, seed, sex, target_m) {
-            Ok(r) => r,
-            Err(e) => {
-                eprintln!("simulate failed: {e}");
-                std::process::exit(1);
-            }
+    let points = match load_points(&points_path) {
+        Ok(p) => p,
+        Err(e) => {
+            eprintln!("points load failed: {e}");
+            std::process::exit(1);
         }
-    } else {
-        match simulate(&m, &SimParams::default(), start, seed, sex, target_m) {
-            Ok(r) => r,
-            Err(e) => {
-                eprintln!("simulate failed: {e}");
-                std::process::exit(1);
-            }
+    };
+    let record = match simulate_with_points(&m, &SimParams::default(), start, &points, seed, sex, target_m) {
+        Ok(r) => r,
+        Err(e) => {
+            eprintln!("simulate failed: {e}");
+            std::process::exit(1);
         }
     };
 
@@ -187,15 +179,13 @@ fn print_help() {
          Options:\n\
          \x20 --mod <path>          the collected mod JSON (required; it must carry roads)\n\
          \x20 --start lng,lat       GCJ-02 start point (required)\n\
-         \x20 --points <path>       checkpoint JSON (upload-facing); omit for the bench RNG\n\
+         \x20 --points <path>       checkpoint JSON, the server's answer (required)\n\
          \x20 --seed <u64>          the record's seed (default 0)\n\
          \x20 --gender male|female  default male (mapped to the server's sex: female=0, male=1)\n\
          \x20 --target <metres>    mileage target (rules bounds checked; 0 = checkpoints only)\n\
          \x20 --out <path>          write the RunRecord JSON here (default stdout)\n\
          \n\
-         Without --points the checkpoints are drawn locally (bench mode): the\n\
-         record looks right but carries points the server never issued — it\n\
-         must NOT be uploaded. With --points the file is a JSON array of\n\
+         --points is a JSON array of\n\
          {{\"id\": 1, \"name\": \"Checkpoint\", \"gcj02\": [lng, lat], \"radius_m\": 25.0,\n\
          \"is_fixed\": false}}, exactly one is_fixed per round."
     );

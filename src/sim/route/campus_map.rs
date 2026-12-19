@@ -83,9 +83,6 @@ pub struct CampusMap {
     pub adj: Vec<Vec<(usize, f64, usize, bool)>>,
     /// Edges a query may project onto (everything but area chords).
     pub proj_eids: Vec<usize>,
-    /// proj_eids not excluded from checkpoint generation.
-    pub random_eids: Vec<usize>,
-    pub random_total_m: f64,
     /// Rounded lon/lat key -> node id (altitude lookups).
     pub node_index: std::collections::HashMap<(i64, i64), usize>,
 }
@@ -127,8 +124,6 @@ impl CampusMap {
             randlane_mark: None,
             adj: vec![],
             proj_eids: vec![],
-            random_eids: vec![],
-            random_total_m: 0.0,
             node_index: HashMap::new(),
         };
         map.build()?;
@@ -385,29 +380,6 @@ impl CampusMap {
         self.proj_eids = (0..self.edges.len())
             .filter(|&i| self.edges[i].kind != "area_chord")
             .collect();
-        // Features marked random_exclude are off limits for generated
-        // checkpoints (the roads leading to the campus gates).
-        let excluded: HashSet<usize> = self
-            .features
-            .iter()
-            .enumerate()
-            .filter(|(_, f)| {
-                f.get("properties")
-                    .map(|p| p.get("random_exclude").is_some())
-                    .unwrap_or(false)
-            })
-            .map(|(fi, _)| fi)
-            .collect();
-        self.random_eids = self
-            .proj_eids
-            .iter()
-            .cloned()
-            .filter(|eid| !excluded.contains(&self.edges[*eid].feature_id))
-            .collect();
-        if self.random_eids.is_empty() {
-            self.random_eids = self.proj_eids.clone();
-        }
-        self.random_total_m = self.random_eids.iter().map(|&eid| self.edges[eid].length).sum();
         self.node_index = node_index_storage;
         Ok(())
     }
@@ -744,51 +716,6 @@ impl CampusMap {
             snap_a,
             snap_b,
         })
-    }
-
-    /// Length-uniform random point on a traversable road (lon/lat).
-    /// Checkpoint generation skips `random_exclude` features.
-    pub fn random_road_point(&self, rng: &mut impl FnMut() -> f64) -> Result<(f64, f64), String> {
-        if self.random_total_m <= 0.0 {
-            return Err("Road network is empty; cannot sample a point".to_string());
-        }
-        let mut r = rng() * self.random_total_m;
-        let mut chosen = self.random_eids[self.random_eids.len() - 1];
-        for &eid in &self.random_eids {
-            let e = &self.edges[eid];
-            if r <= e.length {
-                chosen = eid;
-                break;
-            }
-            r -= e.length;
-        }
-        let e = &self.edges[chosen];
-        let (ax, ay) = self.coords[e.u];
-        let (bx, by) = self.coords[e.v];
-        let t = rng();
-        Ok(self.proj.lonlat(ax + (bx - ax) * t, ay + (by - ay) * t))
-    }
-
-    /// Same distribution as [`random_road_point`], from two pre-drawn
-    /// uniforms — for callers that own a single rng stream.
-    pub fn random_road_point_seeded(&self, r1: f64, r2: f64) -> Result<(f64, f64), String> {
-        if self.random_total_m <= 0.0 {
-            return Err("Road network is empty; cannot sample a point".to_string());
-        }
-        let mut r = r1 * self.random_total_m;
-        let mut chosen = self.random_eids[self.random_eids.len() - 1];
-        for &eid in &self.random_eids {
-            let e = &self.edges[eid];
-            if r <= e.length {
-                chosen = eid;
-                break;
-            }
-            r -= e.length;
-        }
-        let e = &self.edges[chosen];
-        let (ax, ay) = self.coords[e.u];
-        let (bx, by) = self.coords[e.v];
-        Ok(self.proj.lonlat(ax + (bx - ax) * r2, ay + (by - ay) * r2))
     }
 
     /// Track vertices that connect to non-track roads (track entrances).
